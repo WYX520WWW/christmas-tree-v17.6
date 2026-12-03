@@ -64,8 +64,10 @@
 
 <div class="dock">
   <button class="btn" id="btnCam">开启手势</button>
+  <button class="btn" id="btnPick" title="选择本机音乐文件，仅本地播放，不会上传">换歌</button>
   <button class="btn" id="btnMusic">音乐</button>
 </div>
+<input id="fileAudio" type="file" accept="audio/*" style="display:none">
 
 <div class="toast" id="toast"></div>
 
@@ -621,7 +623,55 @@ function playJingle(){
   return t;
 }
 
+/* ---------- 本地音乐：选择自己设备上的音频，仅本地播放 ---------- */
+const btnPick = document.getElementById('btnPick');
+const fileAudio = document.getElementById('fileAudio');
+let localAudio = null, localUrl = null;
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+btnPick.addEventListener('click', () => fileAudio.click());
+
+fileAudio.addEventListener('change', () => {
+  const f = fileAudio.files && fileAudio.files[0];
+  if (!f) return;
+
+  // 停掉内置合成音乐
+  if (musicOn){
+    musicOn = false;
+    clearTimeout(musicTimer);
+    if (audioCtx) audioCtx.suspend();
+  }
+  btnMusic.classList.remove('on');
+  if (localAudio){ localAudio.pause(); }
+  if (localUrl) URL.revokeObjectURL(localUrl);
+
+  localUrl = URL.createObjectURL(f);
+  localAudio = new Audio(localUrl);
+  localAudio.loop = true;
+
+  const name = f.name.replace(/\.[^.]+$/, '');
+  btnPick.classList.add('on');
+  btnPick.textContent = name.length > 7 ? name.slice(0, 7) + '…' : name;
+  btnMusic.textContent = '播放';
+  toast('已选好本地音乐：<b>' + esc(name) + '</b><br><small>只在这台设备播放，不会上传到 GitHub。点「播放」开始。</small>', 5200);
+});
+
 btnMusic.addEventListener('click', () => {
+  // 有本地音频时，按钮控制本地音频
+  if (localAudio){
+    if (localAudio.paused){
+      localAudio.play();
+      btnMusic.classList.add('on');
+      btnMusic.textContent = '暂停';
+    } else {
+      localAudio.pause();
+      btnMusic.classList.remove('on');
+      btnMusic.textContent = '播放';
+    }
+    return;
+  }
+  // 否则用内置的合成《铃儿响叮当》（公有领域）
   musicOn = !musicOn;
   btnMusic.classList.toggle('on', musicOn);
   if (musicOn){
