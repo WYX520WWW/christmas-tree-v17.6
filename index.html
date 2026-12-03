@@ -253,14 +253,17 @@ const textOnArr = new Float32Array(count);
   const worldW = 8.6;                       // 文字在世界里的宽度
   const scale  = worldW / W;
   const cy     = 0.9;                       // 文字中心高度
-  const perPt  = Math.max(1, Math.min(6, Math.floor(count * 0.72 / pts.length)));
+  const perPt  = Math.max(1, Math.min(8, Math.floor(count * 0.95 / pts.length)));
   const limit  = Math.min(count, pts.length * perPt);
 
   for (let i = 0; i < limit; i++){
     const p = pts[Math.floor(i / perPt) % pts.length];
-    textArr[i*3]     = (p[0] - W / 2) * scale + rnd(-0.022, 0.022);
-    textArr[i*3+1]   = (H / 2 - p[1]) * scale + cy + rnd(-0.022, 0.022);
-    textArr[i*3+2]   = rnd(-0.14, 0.14);
+    const back = (i % 10) >= 7;              // 约 3 成粒子放在背后，做厚度
+    const z    = back ? rnd(-0.40, -0.24) : rnd(-0.05, 0.05);
+    const inward = back ? 0.955 : 1.0;       // 背面略收缩，形成斜面
+    textArr[i*3]     = (p[0] - W / 2) * scale * inward + rnd(-0.02, 0.02);
+    textArr[i*3+1]   = (H / 2 - p[1]) * scale * inward + cy + rnd(-0.02, 0.02);
+    textArr[i*3+2]   = z;
     textOnArr[i]     = 1;
   }
 })();
@@ -338,15 +341,22 @@ const mat = new THREE.ShaderMaterial({
       if (aTwinkle > 0.5){
         tw = 0.55 + 0.45 * sin(uTime * 2.4 + aDelay * 22.0);
       }
-      gl_PointSize = aSize * uPixel * (26.0 / -mv.z) * (0.9 + 0.35 * tw) * (1.0 + uText * aTextOn * 0.22);
+      // 立体：aText.z 越大表示越靠前（正面 ~0，背面 ~-0.3）
+      float depthK = clamp(aText.z / 0.30 * 0.5 + 0.5, 0.0, 1.0);
+      float textOn = uText * aTextOn;
 
-      // 成字时：参与的粒子转成暖粉金色，其余粒子淡出
-      vec3 textCol = mix(vec3(1.0, 0.40, 0.50), vec3(1.0, 0.70, 0.32), fract(aDelay * 5.3));
-      vColor = mix(aColor, textCol, uText * aTextOn);
-      vColor *= (1.0 - 0.50 * uText * aTextOn);
+      gl_PointSize = aSize * uPixel * (26.0 / -mv.z) * (0.9 + 0.35 * tw)
+                   * (1.0 + textOn * (0.10 + 0.26 * depthK));
+
+      // 成字时：参与的粒子转成粉色，背面那层压暗形成厚度
+      vec3 textCol = mix(vec3(1.00, 0.24, 0.45), vec3(1.00, 0.58, 0.76), fract(aDelay * 4.7));
+      vColor = mix(aColor, textCol, textOn);
+      vColor *= mix(1.0, mix(0.34, 1.10, depthK), textOn);
+      vColor *= (1.0 - 0.35 * textOn);
       vAlpha = (0.5 + 0.5 * tw) * (0.8 - 0.3 * t);
       vAlpha *= (1.0 - uText * (1.0 - aTextOn));
-      vAlpha *= (1.0 + uText * aTextOn * 0.05);
+      vAlpha *= (1.0 + textOn * 0.08);
+      vAlpha *= mix(1.0, mix(0.72, 1.0, depthK), textOn);
     }
   `,
   fragmentShader: /* glsl */`
@@ -832,7 +842,9 @@ function animate(){
   // 旋转：手势 + 拖拽 + 自动（成字时把树转正，方便读字）
   if (!handActive) autoSpin = 0.0016;
   if (textMix > 0.02){
-    rotTarget += (0 - rotTarget) * Math.min(1, dt * 2.5);
+    // 成字时缓慢左右摆动 ±9°，让多层粒子的厚度露出立体感
+    const sway = Math.sin(t * 0.85) * 0.14;
+    rotTarget += (sway - rotTarget) * Math.min(1, dt * 2.0);
   } else {
     rotTarget += autoSpin;
   }
