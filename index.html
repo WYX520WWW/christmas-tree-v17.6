@@ -253,7 +253,7 @@ const textOnArr = new Float32Array(count);
   const worldW = 8.6;                       // 文字在世界里的宽度
   const scale  = worldW / W;
   const cy     = 0.9;                       // 文字中心高度
-  const perPt  = Math.max(1, Math.min(8, Math.floor(count * 0.95 / pts.length)));
+  const perPt  = Math.max(1, Math.min(4, Math.floor(count * 0.55 / pts.length)));
   const limit  = Math.min(count, pts.length * perPt);
 
   for (let i = 0; i < limit; i++){
@@ -349,7 +349,7 @@ const mat = new THREE.ShaderMaterial({
                    * (1.0 + textOn * (0.10 + 0.26 * depthK));
 
       // 成字时：参与的粒子转成粉色，背面那层压暗形成厚度
-      vec3 textCol = mix(vec3(1.00, 0.24, 0.45), vec3(1.00, 0.58, 0.76), fract(aDelay * 4.7));
+      vec3 textCol = mix(vec3(1.00, 0.42, 0.48), vec3(1.00, 0.74, 0.34), fract(aDelay * 4.7));
       vColor = mix(aColor, textCol, textOn);
       vColor *= mix(1.0, mix(0.34, 1.10, depthK), textOn);
       vColor *= (1.0 - 0.35 * textOn);
