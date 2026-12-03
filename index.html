@@ -20,6 +20,11 @@
   .hint{position:fixed;left:0;right:0;bottom:max(18px,3vh);text-align:center;z-index:5;
         font-size:clamp(11px,1.15vw,14px);color:#8fa4c8;letter-spacing:.08em;transition:opacity .5s}
   .hint b{color:#ffe1a8;font-weight:500}
+  .pcap{position:fixed;left:0;right:0;bottom:max(56px,8vh);text-align:center;z-index:6;
+        font-size:clamp(11px,1.15vw,14px);color:#ffdfae;letter-spacing:.14em;
+        opacity:0;transition:opacity .35s;pointer-events:none}
+  .pcap.show{opacity:1}
+  .pcap em{font-style:normal;color:#8fa4c8;letter-spacing:.06em;margin-left:10px;font-size:.92em}
   .dock{position:fixed;right:max(14px,2vw);bottom:max(14px,2.4vh);display:flex;gap:10px;z-index:7}
   .btn{border:1px solid rgba(255,255,255,.18);background:rgba(12,20,38,.62);color:#dbe6ff;
        padding:9px 15px;border-radius:999px;font-size:13px;letter-spacing:.05em;cursor:pointer;
@@ -55,6 +60,7 @@
 </div>
 
 <div class="hint" id="hint">拖动旋转 · 滚轮缩放 · 点击放烟花 · 空格散开 · 按 3 彩蛋 · 按 2 看照片</div>
+<div class="pcap" id="pcap"></div>
 
 <div id="cam">
   <span class="lab">CAM</span>
@@ -399,26 +405,19 @@ let photoMode = 'replace';      // replace = 换照片，append = 追加
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 const PHOTO_H_MINI = 0.36;      // 挂在树上时的高度（很小）
-const PHOTO_H_OUT  = 1.35;      // 调出时的高度
+const PHOTO_H_OUT  = 2.80;      // 单张放大时的高度
+let photoIndex = 0;             // 当前正在看第几张
+
+function nextPhoto(){
+  if (!photos.length) return;
+  photoIndex = (photoIndex + 1) % photos.length;
+}
 
 function photoHome(){
   const y01  = rnd(0.16, 0.92);
   const maxR = TREE_R * Math.pow(1 - y01, 0.86) * 1.05;
   const a    = Math.random() * Math.PI * 2;
   return new THREE.Vector3(Math.cos(a) * maxR, BASE_Y + y01 * TREE_H, Math.sin(a) * maxR);
-}
-
-function photoOutPos(i, n){
-  const cols = Math.min(3, n);
-  const rows = Math.ceil(n / cols);
-  const r = Math.floor(i / cols);              // 第几行
-  const c = i - r * cols;                      // 行内第几个
-  const inRow = Math.min(cols, n - r * cols);  // 这一行有几个
-  return new THREE.Vector3(
-    (c - (inRow - 1) / 2) * 1.85,
-    1.35 + ((rows - 1) / 2 - r) * 1.75,
-    5.5
-  );
 }
 
 function addPhoto(file){
@@ -489,6 +488,7 @@ function clearPhotos(){
     ph.spr.material.dispose();
   }
   photos.length = 0;
+  photoIndex = 0;
 }
 
 function refreshPhotoBtn(){
@@ -509,28 +509,44 @@ photoFile.addEventListener('change', () => {
   const room = MAX_PHOTOS - photos.length;
   const files = picked.slice(0, room);
   files.forEach(addPhoto);
+  photoIndex = Math.min(photoIndex, Math.max(0, photos.length - 1));
   refreshPhotoBtn();
 
   if (!files.length){
     toast('最多挂 9 张照片', 3000);
   } else if (replacing){
-    toast(`已换成 ${files.length} 张新照片<br><small>比「L」或按 2 调出来看，点「＋」可以继续加</small>`, 4000);
+    toast(`已换成 ${files.length} 张新照片<br><small>比「L」看照片，食指弯一下换下一张；点「＋」继续加</small>`, 4000);
   } else {
-    toast(`已挂上 ${photos.length} 张照片<br><small>比「L」（食指 + 大拇指）或按 2 可以调出来看</small>`, 4000);
+    toast(`已挂上 ${photos.length} 张照片<br><small>比「L」看照片，食指弯一下换下一张</small>`, 4000);
   }
 });
 
-// 每帧把照片从树面 / 镜头前两种位置之间过渡
+// 每帧把照片从树面 / 镜头前两种位置之间过渡（一次只出现一张）
 const _pv = new THREE.Vector3();
+const pcapEl = document.getElementById('pcap');
+let capText = '';
+function updateCaption(){
+  if (photoOpen && photos.length){
+    const t = `${photoIndex + 1} / ${photos.length}<em>食指弯一下换下一张</em>`;
+    if (t !== capText){ pcapEl.innerHTML = t; capText = t; }
+    pcapEl.classList.add('show');
+  } else if (capText !== ''){
+    pcapEl.classList.remove('show');
+    capText = '';
+  }
+}
+
 function updatePhotos(dt, rotAngle, spreadAmt, textAmt){
+  const single = new THREE.Vector3(0, 1.25, 5.2);   // 单张放大时固定在镜头中间
   for (let i = 0; i < photos.length; i++){
     const ph = photos[i];
-    if (!ph.spr) continue;                    // 贴图还没加载完
-    ph.k += ((photoOpen ? 1 : 0) - ph.k) * Math.min(1, dt * 5);
+    if (!ph.spr) continue;                          // 贴图还没加载完
+    const want = (photoOpen && i === photoIndex) ? 1 : 0;
+    ph.k += (want - ph.k) * Math.min(1, dt * 5);
 
-    // 世界坐标：树上位置会跟着树一起转，调出位置固定在镜头前
+    // 世界坐标：树上位置会跟着树一起转，放大时固定在镜头前
     _pv.copy(ph.home).applyAxisAngle(Y_AXIS, rotAngle);
-    _pv.lerp(photoOutPos(i, photos.length), ph.k);
+    _pv.lerp(single, ph.k);
     _pv.applyAxisAngle(Y_AXIS, -rotAngle);          // 转回 world 局部坐标
     ph.spr.position.copy(_pv);
 
@@ -679,6 +695,10 @@ addEventListener('keydown', e => {
     // 键盘 2：等价于「L」手势，切换照片调出/收回
     photoOpen = !photoOpen;
   }
+  if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4' || e.code === 'ArrowRight'){
+    // 键盘 4 / →：等价于弯一下食指，换下一张
+    nextPhoto();
+  }
 });
 window.__gestureSim = v => { spreadTarget = THREE.MathUtils.clamp(v, 0, 1); };
 window.__spinSim = v => { spinVel = v; };   // 调试：模拟「1」手势的起转速度
@@ -738,7 +758,7 @@ async function enableGesture(){
     btnCam.disabled = false;
     handActive = true;
     lastHandAt = performance.now();
-    hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · <b>1</b> 快转 · <b>L</b> 看照片 · 比 <b>3</b> 出 Love You';
+    hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · <b>1</b> 快转 · <b>L</b> 看照片<span style="opacity:.7">(食指弯一下换一张)</span> · <b>3</b> Love You';
     toastEl.classList.remove('show');
     detectLoop();
   } catch (err){
@@ -783,6 +803,7 @@ function detectLoop(){
     let threeFrames = 0;             // 连续 3 帧都是「3」才触发，防抖
     let prevOne = false;             // 「1」旋转模式：只在刚比出 1 时给一次初速度
     let lFrames = 0;                 // 「L」手势连续帧数（调出照片）
+    let curlFrames = 0;              // 食指弯曲累计帧数（换下一张）
     const tick = () => {
       if (!handActive) { detecting = false; return; }
       const now = performance.now();
@@ -808,19 +829,27 @@ function detectLoop(){
         const fingers = countFingers(lm);
         const ff = fingerFlags(lm);
 
-        // 「L」（食指 + 大拇指，其余收拢）→ 调出树上的照片
-        const isL = ff.thumb && ff.index && !ff.middle && !ff.ring && !ff.pinky;
-        lFrames = isL ? lFrames + 1 : Math.max(0, lFrames - 2);
+        // 「L」形（大拇指伸出，其余三指收拢）→ 调出照片；食指弯一下换下一张
+        const photoPose = ff.thumb && !ff.middle && !ff.ring && !ff.pinky;
+        lFrames = photoPose ? lFrames + 1 : Math.max(0, lFrames - 2);
         if (lFrames >= 3) photoOpen = true;
         else if (lFrames <= 0) photoOpen = false;
+
+        // 食指「弯一下」= 换下一张：弯曲累计到 3 帧算一次
+        if (photoPose && !ff.index){
+          curlFrames++;
+          if (curlFrames === 3) nextPhoto();
+        } else if (ff.index){
+          curlFrames = 0;
+        }
 
         if (fingers === 1){
           // 「1」旋转模式：树聚成形，刚比出时给一个很大的初速度，随后自行减速停下
           spreadTarget = 0;
           if (!prevOne) spinVel = 24.0;      // 峰值约 3.8 圈/秒
           prevOne = true;
-        } else if (isL){
-          // 调照片时树保持完整，不要被散开
+        } else if (photoPose){
+          // 看照片时树保持完整，不要被散开
           spreadTarget = 0;
           prevOne = false;
         } else {
@@ -1067,8 +1096,9 @@ function animate(){
   rotY += (rotTarget - rotY) * Math.min(1, dt * (spinVel > 2 ? 40 : 6));
   world.rotation.y = rotY;
 
-  // 照片：树上小照片 ↔ 镜头前调出
+  // 照片：树上小照片 ↔ 镜头前调出（一次一张）
   updatePhotos(dt, rotY, spread, textMix);
+  updateCaption();
 
   // 视角
   camDist += (camTarget - camDist) * Math.min(1, dt * 5);
