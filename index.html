@@ -452,6 +452,8 @@ function spawnFirework(x, y, z){
 let spreadTarget = 0;
 let spread = 0;
 let rotY = 0, rotTarget = 0;
+let spinVel = 0;                    // 「1」手势的惯性角速度（rad/s），衰减到 0 即停
+let spinHold = 0;                   // 停下后短暂冻结自动慢转，确保真的「停住」
 let dragging = false, lastX = 0, lastY = 0, velX = 0;
 let camDist = 16.2, camTarget = 16.2;
 let handActive = false, lastHandAt = 0;
@@ -464,6 +466,7 @@ function startTextShow(){
   if (textShow.t >= 0) return;
   textShow.t = 0;
   spreadTarget = 1;                    // 第一步：星光炸开
+  spinVel = 0;                         // 成字时停下旋转
   toastEl.classList.remove('show');    // 别挡住文字
 }
 
@@ -507,8 +510,14 @@ addEventListener('keydown', e => {
   if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3'){
     startTextShow();
   }
+  if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1'){
+    // 键盘 1：等价于「1」手势的快速起转，方便没摄像头时演示
+    spreadTarget = 0;
+    spinVel = 24;
+  }
 });
 window.__gestureSim = v => { spreadTarget = THREE.MathUtils.clamp(v, 0, 1); };
+window.__spinSim = v => { spinVel = v; };   // 调试：模拟「1」手势的起转速度
 
 /* ---------- 手势识别 ---------- */
 const videoEl = document.getElementById('video');
@@ -565,7 +574,7 @@ async function enableGesture(){
     btnCam.disabled = false;
     handActive = true;
     lastHandAt = performance.now();
-    hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · <b>1</b> 左右划动旋转 · 比 <b>3</b> 出 Love You';
+    hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · <b>1</b> 飞快转一圈 · 比 <b>3</b> 出 Love You';
     toastEl.classList.remove('show');
     detectLoop();
   } catch (err){
@@ -600,7 +609,7 @@ function detectLoop(){
   if (!detecting && landmarker && videoEl.readyState >= 2){
     detecting = true;
     let threeFrames = 0;             // 连续 3 帧都是「3」才触发，防抖
-    let prevTx = null;               // 「1」旋转模式用：上一帧食指 x
+    let prevOne = false;             // 「1」旋转模式：只在刚比出 1 时给一次初速度
     const tick = () => {
       if (!handActive) { detecting = false; return; }
       const now = performance.now();
@@ -626,16 +635,12 @@ function detectLoop(){
         const fingers = countFingers(lm);
 
         if (fingers === 1){
-          // 「1」旋转模式：圣诞树先聚成形，手左右划动带动整棵树旋转
+          // 「1」旋转模式：树聚成形，刚比出时给一个很大的初速度，随后自行减速停下
           spreadTarget = 0;
-          if (prevTx !== null){
-            // 手往右划 → 树面向右转（和「抓住树拖动」的手感一致）
-            const dx = THREE.MathUtils.clamp(lm[8].x - prevTx, -0.06, 0.06);
-            rotTarget += dx * 9.0;
-          }
-          prevTx = lm[8].x;
+          if (!prevOne) spinVel = 24.0;      // 峰值约 3.8 圈/秒
+          prevOne = true;
         } else {
-          prevTx = null;
+          prevOne = false;
           spreadTarget = spreadByHand;
           // 食指指尖 x 控制旋转（镜像后取反）
           rotTarget += (0.5 - lm[8].x) * 0.05;
@@ -859,10 +864,21 @@ function animate(){
     // 成字时缓慢左右摆动 ±9°，让多层粒子的厚度露出立体感
     const sway = Math.sin(t * 0.85) * 0.14;
     rotTarget += (sway - rotTarget) * Math.min(1, dt * 2.0);
+    spinVel = 0;
   } else {
-    rotTarget += autoSpin;
+    // 「1」手势的惯性旋转：起步极快，按指数衰减，最终停下
+    if (spinVel > 0.004){
+      rotTarget += spinVel * dt;
+      spinVel *= Math.pow(0.11, dt);       // 约 4 秒完全停住
+      spinHold = 2.5;                      // 停稳后 2.5 秒不叠加自动慢转
+    } else {
+      spinVel = 0;
+      spinHold = Math.max(0, spinHold - dt);
+    }
+    if (spinHold <= 0) rotTarget += autoSpin;
   }
-  rotY += (rotTarget - rotY) * Math.min(1, dt * 6);
+  // 高速旋转时提高跟随速度，否则会被平滑掉、看着不快
+  rotY += (rotTarget - rotY) * Math.min(1, dt * (spinVel > 2 ? 40 : 6));
   world.rotation.y = rotY;
 
   // 视角
