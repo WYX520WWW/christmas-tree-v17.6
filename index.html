@@ -65,6 +65,7 @@
 <div class="dock">
   <button class="btn" id="btnCam">开启手势</button>
   <button class="btn" id="btnPhoto" title="选择照片挂到树上，仅本地显示，不会上传">挂照片</button>
+  <button class="btn" id="btnAddPhoto" style="display:none" title="再挂几张，不替换已挂的照片">＋</button>
   <button class="btn" id="btnPick" title="选择本机音乐文件，仅本地播放，不会上传">换歌</button>
   <button class="btn" id="btnMusic">音乐</button>
 </div>
@@ -392,7 +393,9 @@ const photos = [];              // {spr, home, homeScale, k}
 const MAX_PHOTOS = 9;
 let photoOpen = false;
 const photoBtn  = document.getElementById('btnPhoto');
+const addPhotoBtn = document.getElementById('btnAddPhoto');
 const photoFile = document.getElementById('filePhoto');
+let photoMode = 'replace';      // replace = 换照片，append = 追加
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 const PHOTO_H_MINI = 0.36;      // 挂在树上时的高度（很小）
@@ -422,6 +425,9 @@ function addPhoto(file){
   if (photos.length >= MAX_PHOTOS) return;
   const url = URL.createObjectURL(file);
   const img = new Image();
+  // 先占位记录，尺寸和照片数立刻生效，贴图加载完成后再补 sprite
+  const rec = { spr: null, home: photoHome(), k: 0, aspect: 1 };
+  photos.push(rec);
   img.onload = () => {
     // 画成带圆角和细边框的小相框，挂在树上更像挂饰
     const longSide = 320;
@@ -458,27 +464,60 @@ function addPhoto(file){
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
     const spr = new THREE.Sprite(mat);
     spr.scale.set(PHOTO_H_MINI * aspect, PHOTO_H_MINI, 1);
-    const home = photoHome();
-    spr.position.copy(home);
+    spr.position.copy(rec.home);
     spr.renderOrder = 3;
     world.add(spr);
-    photos.push({
-      spr, home, k: 0, aspect,
-      homeScale: new THREE.Vector3(PHOTO_H_MINI * aspect, PHOTO_H_MINI, 1)
-    });
+
+    rec.spr = spr;
+    rec.aspect = aspect;
     URL.revokeObjectURL(url);
+  };
+  img.onerror = () => {
+    const i = photos.indexOf(rec);
+    if (i >= 0) photos.splice(i, 1);
+    URL.revokeObjectURL(url);
+    toast('有一张照片读不出来，换一张试试', 3000);
   };
   img.src = url;
 }
 
-photoBtn.addEventListener('click', () => photoFile.click());
+function clearPhotos(){
+  for (const ph of photos){
+    if (!ph.spr) continue;
+    world.remove(ph.spr);
+    if (ph.spr.material.map) ph.spr.material.map.dispose();
+    ph.spr.material.dispose();
+  }
+  photos.length = 0;
+}
+
+function refreshPhotoBtn(){
+  photoBtn.textContent = photos.length ? '换照片' : '挂照片';
+  addPhotoBtn.style.display = photos.length ? '' : 'none';
+}
+
+photoBtn.addEventListener('click', () => { photoMode = 'replace'; photoFile.click(); });
+addPhotoBtn.addEventListener('click', () => { photoMode = 'append'; photoFile.click(); });
 photoFile.addEventListener('change', () => {
-  const room = MAX_PHOTOS - photos.length;
-  const files = Array.from(photoFile.files || []).slice(0, room);
-  files.forEach(addPhoto);
+  const picked = Array.from(photoFile.files || []);
   photoFile.value = '';
-  if (files.length) toast(`已挂上 ${files.length} 张照片<br><small>比「L」（食指 + 大拇指）或按 2 可以调出来看</small>`, 4000);
-  else if (room <= 0) toast('最多挂 9 张照片', 3000);
+  if (!picked.length) return;
+
+  const replacing = photos.length > 0 && photoMode !== 'append';
+  if (replacing) clearPhotos();                 // 换照片：先把旧的摘下来
+
+  const room = MAX_PHOTOS - photos.length;
+  const files = picked.slice(0, room);
+  files.forEach(addPhoto);
+  refreshPhotoBtn();
+
+  if (!files.length){
+    toast('最多挂 9 张照片', 3000);
+  } else if (replacing){
+    toast(`已换成 ${files.length} 张新照片<br><small>比「L」或按 2 调出来看，点「＋」可以继续加</small>`, 4000);
+  } else {
+    toast(`已挂上 ${photos.length} 张照片<br><small>比「L」（食指 + 大拇指）或按 2 可以调出来看</small>`, 4000);
+  }
 });
 
 // 每帧把照片从树面 / 镜头前两种位置之间过渡
@@ -486,6 +525,7 @@ const _pv = new THREE.Vector3();
 function updatePhotos(dt, rotAngle, spreadAmt, textAmt){
   for (let i = 0; i < photos.length; i++){
     const ph = photos[i];
+    if (!ph.spr) continue;                    // 贴图还没加载完
     ph.k += ((photoOpen ? 1 : 0) - ph.k) * Math.min(1, dt * 5);
 
     // 世界坐标：树上位置会跟着树一起转，调出位置固定在镜头前
