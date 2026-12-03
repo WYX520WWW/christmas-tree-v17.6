@@ -338,15 +338,15 @@ const mat = new THREE.ShaderMaterial({
       if (aTwinkle > 0.5){
         tw = 0.55 + 0.45 * sin(uTime * 2.4 + aDelay * 22.0);
       }
-      gl_PointSize = aSize * uPixel * (26.0 / -mv.z) * (0.9 + 0.35 * tw) * (1.0 + uText * aTextOn * 0.45);
+      gl_PointSize = aSize * uPixel * (26.0 / -mv.z) * (0.9 + 0.35 * tw) * (1.0 + uText * aTextOn * 0.22);
 
       // 成字时：参与的粒子转成暖粉金色，其余粒子淡出
       vec3 textCol = mix(vec3(1.0, 0.40, 0.50), vec3(1.0, 0.70, 0.32), fract(aDelay * 5.3));
       vColor = mix(aColor, textCol, uText * aTextOn);
-      vColor *= (1.0 - 0.30 * uText * aTextOn);
+      vColor *= (1.0 - 0.50 * uText * aTextOn);
       vAlpha = (0.5 + 0.5 * tw) * (0.8 - 0.3 * t);
       vAlpha *= (1.0 - uText * (1.0 - aTextOn));
-      vAlpha *= (1.0 + uText * aTextOn * 0.35);
+      vAlpha *= (1.0 + uText * aTextOn * 0.05);
     }
   `,
   fragmentShader: /* glsl */`
