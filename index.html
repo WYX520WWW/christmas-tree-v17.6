@@ -260,8 +260,9 @@ const mat = new THREE.ShaderMaterial({
     varying float vAlpha;
 
     void main(){
-      // 每颗粒子按 delay 错峰散开，形成从树顶向下蔓延的波
-      float t = clamp((uSpread - aDelay * 0.45) / 0.55, 0.0, 1.0);
+      // 每颗粒子按 delay 错峰散开，形成从树顶向下蔓延的波（拉长延迟，波更明显）
+      float t = clamp((uSpread - aDelay * 0.55) / 0.45, 0.0, 1.0);
+      t = pow(t, 1.35);
       t = t * t * (3.0 - 2.0 * t);
 
       vec3 p = mix(position, aScatter, t);
@@ -688,6 +689,9 @@ btnMusic.addEventListener('click', () => {
   }
 });
 
+// 手势"散开/聚拢"的响应速度：数值越大越快（原来 4.5，现在放慢到 0.75，整段约 3 秒）
+const SPREAD_SPEED = 0.75;
+
 /* ---------- 主循环 ---------- */
 const clock = new THREE.Clock();
 let autoSpin = 0.0016;
@@ -697,8 +701,8 @@ function animate(){
   const dt = Math.min(clock.getDelta(), 0.05);
   const t  = clock.elapsedTime;
 
-  // 散开度平滑
-  spread += (spreadTarget - spread) * Math.min(1, dt * 4.5);
+  // 散开度平滑（SPREAD_SPEED 越小，散开/聚拢越慢）
+  spread += (spreadTarget - spread) * Math.min(1, dt * SPREAD_SPEED);
   uniforms.uSpread.value = spread;
   uniforms.uTime.value = t;
 
