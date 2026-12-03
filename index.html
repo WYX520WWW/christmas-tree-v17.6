@@ -54,7 +54,7 @@
   <p>GESTURE · PARTICLE TREE</p>
 </div>
 
-<div class="hint" id="hint">拖动旋转 · 滚轮缩放 · 点击放烟花 · 空格散开 · 按 3 看彩蛋</div>
+<div class="hint" id="hint">拖动旋转 · 滚轮缩放 · 点击放烟花 · 空格散开 · 按 3 彩蛋 · 按 2 看照片</div>
 
 <div id="cam">
   <span class="lab">CAM</span>
@@ -64,10 +64,12 @@
 
 <div class="dock">
   <button class="btn" id="btnCam">开启手势</button>
+  <button class="btn" id="btnPhoto" title="选择照片挂到树上，仅本地显示，不会上传">挂照片</button>
   <button class="btn" id="btnPick" title="选择本机音乐文件，仅本地播放，不会上传">换歌</button>
   <button class="btn" id="btnMusic">音乐</button>
 </div>
 <input id="fileAudio" type="file" accept="audio/*" style="display:none">
+<input id="filePhoto" type="file" accept="image/*" multiple style="display:none">
 
 <div class="toast" id="toast"></div>
 
@@ -385,6 +387,124 @@ glow.position.set(0, STAR_Y, 0);
 glow.scale.setScalar(3.6);
 world.add(glow);
 
+/* ---------- 挂照片：极小照片挂在树上，「L」手势调出 ---------- */
+const photos = [];              // {spr, home, homeScale, k}
+const MAX_PHOTOS = 9;
+let photoOpen = false;
+const photoBtn  = document.getElementById('btnPhoto');
+const photoFile = document.getElementById('filePhoto');
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+const PHOTO_H_MINI = 0.36;      // 挂在树上时的高度（很小）
+const PHOTO_H_OUT  = 1.35;      // 调出时的高度
+
+function photoHome(){
+  const y01  = rnd(0.16, 0.92);
+  const maxR = TREE_R * Math.pow(1 - y01, 0.86) * 1.05;
+  const a    = Math.random() * Math.PI * 2;
+  return new THREE.Vector3(Math.cos(a) * maxR, BASE_Y + y01 * TREE_H, Math.sin(a) * maxR);
+}
+
+function photoOutPos(i, n){
+  const cols = Math.min(3, n);
+  const rows = Math.ceil(n / cols);
+  const r = Math.floor(i / cols);              // 第几行
+  const c = i - r * cols;                      // 行内第几个
+  const inRow = Math.min(cols, n - r * cols);  // 这一行有几个
+  return new THREE.Vector3(
+    (c - (inRow - 1) / 2) * 1.85,
+    1.35 + ((rows - 1) / 2 - r) * 1.75,
+    5.5
+  );
+}
+
+function addPhoto(file){
+  if (photos.length >= MAX_PHOTOS) return;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    // 画成带圆角和细边框的小相框，挂在树上更像挂饰
+    const longSide = 320;
+    const aspect = (img.width || 1) / (img.height || 1);
+    const W = aspect >= 1 ? longSide : Math.round(longSide * aspect);
+    const H = aspect >= 1 ? Math.round(longSide / aspect) : longSide;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    const r = Math.min(W, H) * 0.08;
+    const pad = Math.max(3, Math.round(Math.min(W, H) * 0.035));
+    const roundRect = (x, y, w, h, rr) => {
+      g.beginPath();
+      g.moveTo(x + rr, y);
+      g.arcTo(x + w, y, x + w, y + h, rr);
+      g.arcTo(x + w, y + h, x, y + h, rr);
+      g.arcTo(x, y + h, x, y, rr);
+      g.arcTo(x, y, x + w, y, rr);
+      g.closePath();
+    };
+    g.save();
+    roundRect(0, 0, W, H, r);
+    g.clip();
+    g.drawImage(img, 0, 0, W, H);
+    roundRect(pad, pad, W - pad * 2, H - pad * 2, r * 0.7);
+    g.lineWidth = pad;
+    g.strokeStyle = 'rgba(255,246,232,.92)';
+    g.stroke();
+    g.restore();
+
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    const spr = new THREE.Sprite(mat);
+    spr.scale.set(PHOTO_H_MINI * aspect, PHOTO_H_MINI, 1);
+    const home = photoHome();
+    spr.position.copy(home);
+    spr.renderOrder = 3;
+    world.add(spr);
+    photos.push({
+      spr, home, k: 0, aspect,
+      homeScale: new THREE.Vector3(PHOTO_H_MINI * aspect, PHOTO_H_MINI, 1)
+    });
+    URL.revokeObjectURL(url);
+  };
+  img.src = url;
+}
+
+photoBtn.addEventListener('click', () => photoFile.click());
+photoFile.addEventListener('change', () => {
+  const room = MAX_PHOTOS - photos.length;
+  const files = Array.from(photoFile.files || []).slice(0, room);
+  files.forEach(addPhoto);
+  photoFile.value = '';
+  if (files.length) toast(`已挂上 ${files.length} 张照片<br><small>比「L」（食指 + 大拇指）或按 2 可以调出来看</small>`, 4000);
+  else if (room <= 0) toast('最多挂 9 张照片', 3000);
+});
+
+// 每帧把照片从树面 / 镜头前两种位置之间过渡
+const _pv = new THREE.Vector3();
+function updatePhotos(dt, rotAngle, spreadAmt, textAmt){
+  for (let i = 0; i < photos.length; i++){
+    const ph = photos[i];
+    ph.k += ((photoOpen ? 1 : 0) - ph.k) * Math.min(1, dt * 5);
+
+    // 世界坐标：树上位置会跟着树一起转，调出位置固定在镜头前
+    _pv.copy(ph.home).applyAxisAngle(Y_AXIS, rotAngle);
+    _pv.lerp(photoOutPos(i, photos.length), ph.k);
+    _pv.applyAxisAngle(Y_AXIS, -rotAngle);          // 转回 world 局部坐标
+    ph.spr.position.copy(_pv);
+
+    const sc = PHOTO_H_MINI + (PHOTO_H_OUT - PHOTO_H_MINI) * ph.k;
+    ph.spr.scale.set(sc * ph.aspect, sc, 1);
+
+    // 树散开 / 成字时藏起来，避免照片悬在半空
+    const op = Math.max(ph.k, 1 - spreadAmt) * (1 - textAmt);
+    ph.spr.material.opacity = op;
+    ph.spr.visible = op > 0.02;
+    ph.spr.material.depthTest = ph.k < 0.4;
+  }
+}
+
 /* ---------- 背景星尘 ---------- */
 const bgCount = 900;
 const bgPos = new Float32Array(bgCount*3);
@@ -515,6 +635,10 @@ addEventListener('keydown', e => {
     spreadTarget = 0;
     spinVel = 24;
   }
+  if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2'){
+    // 键盘 2：等价于「L」手势，切换照片调出/收回
+    photoOpen = !photoOpen;
+  }
 });
 window.__gestureSim = v => { spreadTarget = THREE.MathUtils.clamp(v, 0, 1); };
 window.__spinSim = v => { spinVel = v; };   // 调试：模拟「1」手势的起转速度
@@ -574,7 +698,7 @@ async function enableGesture(){
     btnCam.disabled = false;
     handActive = true;
     lastHandAt = performance.now();
-    hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · <b>1</b> 飞快转一圈 · 比 <b>3</b> 出 Love You';
+    hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · <b>1</b> 快转 · <b>L</b> 看照片 · 比 <b>3</b> 出 Love You';
     toastEl.classList.remove('show');
     detectLoop();
   } catch (err){
@@ -594,15 +718,23 @@ async function enableGesture(){
 // 手势几何工具
 const D2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/* 数有几根手指伸直：比指尖到腕的距离 vs 近端指节到腕的距离 */
+/* 每根手指是否伸直：比指尖到腕的距离 vs 近端指节到腕的距离 */
+function fingerFlags(lm){
+  const thumb = D2(lm[4], lm[17]) > D2(lm[2], lm[17]) * 1.30;
+  const flag = (tip, pip) => D2(lm[tip], lm[0]) > D2(lm[pip], lm[0]) * 1.22;
+  return {
+    thumb,
+    index:  flag(8, 6),
+    middle: flag(12, 10),
+    ring:   flag(16, 14),
+    pinky:  flag(20, 18)
+  };
+}
+
+/* 数有几根手指伸直 */
 function countFingers(lm){
-  let n = 0;
-  // 拇指：拇指尖(4) 比 拇指 IP(2) 离小指根(17) 更远，视为张开
-  if (D2(lm[4], lm[17]) > D2(lm[2], lm[17]) * 1.30) n++;
-  for (const [tip, pip] of [[8,6],[12,10],[16,14],[20,18]]){
-    if (D2(lm[tip], lm[0]) > D2(lm[pip], lm[0]) * 1.22) n++;
-  }
-  return n;
+  const f = fingerFlags(lm);
+  return (f.thumb?1:0) + (f.index?1:0) + (f.middle?1:0) + (f.ring?1:0) + (f.pinky?1:0);
 }
 
 function detectLoop(){
@@ -610,6 +742,7 @@ function detectLoop(){
     detecting = true;
     let threeFrames = 0;             // 连续 3 帧都是「3」才触发，防抖
     let prevOne = false;             // 「1」旋转模式：只在刚比出 1 时给一次初速度
+    let lFrames = 0;                 // 「L」手势连续帧数（调出照片）
     const tick = () => {
       if (!handActive) { detecting = false; return; }
       const now = performance.now();
@@ -633,12 +766,23 @@ function detectLoop(){
         const spreadByHand = s * s * (3 - 2 * s);
 
         const fingers = countFingers(lm);
+        const ff = fingerFlags(lm);
+
+        // 「L」（食指 + 大拇指，其余收拢）→ 调出树上的照片
+        const isL = ff.thumb && ff.index && !ff.middle && !ff.ring && !ff.pinky;
+        lFrames = isL ? lFrames + 1 : Math.max(0, lFrames - 2);
+        if (lFrames >= 3) photoOpen = true;
+        else if (lFrames <= 0) photoOpen = false;
 
         if (fingers === 1){
           // 「1」旋转模式：树聚成形，刚比出时给一个很大的初速度，随后自行减速停下
           spreadTarget = 0;
           if (!prevOne) spinVel = 24.0;      // 峰值约 3.8 圈/秒
           prevOne = true;
+        } else if (isL){
+          // 调照片时树保持完整，不要被散开
+          spreadTarget = 0;
+          prevOne = false;
         } else {
           prevOne = false;
           spreadTarget = spreadByHand;
@@ -656,9 +800,11 @@ function detectLoop(){
         // 画骨骼预览
         drawLandmarks(lm, res.landmarks.length);
       } else if (now - lastHandAt > 1200){
-        // 手离开画面：缓慢收回成树
+        // 手离开画面：缓慢收回成树，照片也收回树上
         spreadTarget *= 0.94;
         threeFrames = 0;
+        lFrames = 0;
+        photoOpen = false;
         drawLandmarks(null, 0);
       }
       requestAnimationFrame(tick);
@@ -880,6 +1026,9 @@ function animate(){
   // 高速旋转时提高跟随速度，否则会被平滑掉、看着不快
   rotY += (rotTarget - rotY) * Math.min(1, dt * (spinVel > 2 ? 40 : 6));
   world.rotation.y = rotY;
+
+  // 照片：树上小照片 ↔ 镜头前调出
+  updatePhotos(dt, rotY, spread, textMix);
 
   // 视角
   camDist += (camTarget - camDist) * Math.min(1, dt * 5);
