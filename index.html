@@ -565,7 +565,7 @@ async function enableGesture(){
     btnCam.disabled = false;
     handActive = true;
     lastHandAt = performance.now();
-    hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · 手左右移动转树 · 比 <b>3</b> 出 Love You';
+    hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · <b>1</b> 左右划动旋转 · 比 <b>3</b> 出 Love You';
     toastEl.classList.remove('show');
     detectLoop();
   } catch (err){
@@ -600,6 +600,7 @@ function detectLoop(){
   if (!detecting && landmarker && videoEl.readyState >= 2){
     detecting = true;
     let threeFrames = 0;             // 连续 3 帧都是「3」才触发，防抖
+    let prevTx = null;               // 「1」旋转模式用：上一帧食指 x
     const tick = () => {
       if (!handActive) { detecting = false; return; }
       const now = performance.now();
@@ -620,14 +621,27 @@ function detectLoop(){
 
         // 映射到 0..1 的散开度
         const s = THREE.MathUtils.clamp((openness - 1.05) / 0.62, 0, 1);
-        spreadTarget = s * s * (3 - 2 * s);
+        const spreadByHand = s * s * (3 - 2 * s);
 
-        // 食指指尖 x 控制旋转（镜像后取反）
-        const tx = lm[8].x;
-        rotTarget += (0.5 - tx) * 0.05;
+        const fingers = countFingers(lm);
+
+        if (fingers === 1){
+          // 「1」旋转模式：圣诞树先聚成形，手左右划动带动整棵树旋转
+          spreadTarget = 0;
+          if (prevTx !== null){
+            // 手往右划 → 树面向右转（和「抓住树拖动」的手感一致）
+            const dx = THREE.MathUtils.clamp(lm[8].x - prevTx, -0.06, 0.06);
+            rotTarget += dx * 9.0;
+          }
+          prevTx = lm[8].x;
+        } else {
+          prevTx = null;
+          spreadTarget = spreadByHand;
+          // 食指指尖 x 控制旋转（镜像后取反）
+          rotTarget += (0.5 - lm[8].x) * 0.05;
+        }
 
         // 比「3」→ 触发一次 Love You
-        const fingers = countFingers(lm);
         threeFrames = (fingers === 3) ? threeFrames + 1 : 0;
         if (threeFrames >= 3 && textShow.t < 0 && now - textShow.lastEnd > 4000){
           startTextShow();
