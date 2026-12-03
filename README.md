@@ -1,37 +1,38 @@
-# christmas-tree-v17.6
+# christmas-tree
 
-一棵纯 HTML 单文件圣诞树：Canvas 绘制的 3D 旋转锥形树、缠绕灯串、闪烁挂球、飘雪、树顶星芒，点击夜空放烟花，拖动可旋转，右下角可播放《铃儿响叮当》（WebAudio 实时合成，无外部音频文件）。
+两棵纯前端的圣诞树，都部署在 GitHub Pages 上：
 
-- 单文件、零依赖、零构建，双击 `index.html` 即可打开
-- 已适配手机竖屏与桌面宽屏
+- **`index.html`**（首页）：手势交互版 —— 4.2 万颗粒子组成的锥形树，摄像头识别张手/握拳，张手星光散开、握拳聚成树，左右移动手指还能带树旋转
+- **`classic.html`**：Canvas 版 —— 单文件零依赖，锥形树 + 灯串 + 挂球 + 飘雪 + 树顶星芒，点击夜空放烟花
 
-## 部署成 GitHub Pages（任选一种）
+访问地址：
 
-### 方式一：网页操作（无需装 Git）
+- 手势版：https://wyx520www.github.io/christmas-tree-v17.6/
+- Canvas 版：https://wyx520www.github.io/christmas-tree-v17.6/classic.html
 
-1. 登录 GitHub，点右上角 **+ → New repository**
-2. 仓库名填 `christmas-tree-v17.6`，选 **Public**，创建
-3. 进入仓库，点 **Add file → Upload files**，把本目录的 `index.html` 拖进去，提交（Commit changes）
-4. 打开 **Settings → Pages**，Source 选 **Deploy from a branch**，Branch 选 `main` + `/ (root)`，保存
-5. 等 1～2 分钟，页面会显示访问地址：`https://<你的用户名>.github.io/christmas-tree-v17.6/`
+## 手势版怎么玩
 
-### 方式二：命令行
+1. 点右下角「开启手势」，允许摄像头（需要 HTTPS 或 localhost，GitHub Pages 满足）
+2. 首次会下载约 7.6MB 的手势模型，状态提示会显示“正在加载手势模型”
+3. **张手** → 粒子向四周散开成星空；**握拳** → 粒子收回聚成树；**手左右移动** → 树跟着转
 
-```bash
-cd christmas-tree-v17.6
-git init
-git add index.html
-git commit -m "feat: christmas tree v17.6"
-git branch -M main
-git remote add origin https://github.com/<你的用户名>/christmas-tree-v17.6.git
-git push -u origin main
-```
+不授权摄像头也能用：拖动旋转、滚轮缩放、点击放烟花、空格键切换散开/聚合。
 
-推送后同样到 **Settings → Pages** 选择 `main` 分支根目录即可。
+技术栈：Three.js（粒子 + 自定义着色器）、MediaPipe Tasks Vision `HandLandmarker`（21 个手部关键点）。
+
+## Canvas 版（classic.html）
+
+- 单文件、零依赖、零构建，双击即可打开
+- 拖动旋转、点击夜空放烟花、右下角播放《铃儿响叮当》（WebAudio 实时合成）
+
+## 部署方式
+
+仓库 Settings → Pages → Source 选 `Deploy from a branch`，Branch 选 `main` + `/ (root)`。
+推送到 `main` 后 1～2 分钟自动发布。
 
 ## 自定义
 
-- 文案：改 `index.html` 里 `.head h1` 的文字
-- 配色：改 `BULB_COLORS`、`ornaments` 的色值数组
-- 树高/宽：改 `resize()` 里的 `treeH`、`Rmax`
-- 节奏：改 `TEMPO`（默认 150）
+- 文案：改 HTML 里 `.head h1` 的文字
+- 配色：手势版改 `GREEN_DARK / GREEN_MID / GREEN_LIGHT`、`pushParticle` 的色值；Canvas 版改 `BULB_COLORS`
+- 粒子数量：手势版改 `const BODY = 42000`
+- 手势灵敏度：手势版改 `spreadTarget` 计算里的 `1.05 / 0.62` 两个阈值
