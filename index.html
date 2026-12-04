@@ -820,9 +820,12 @@ function noteProgress(key, got, total){
   if (now - dlAt < 200) return;
   dlAt = now;
   let g = 0, t = 0;
-  for (const k in dlParts){ g += dlParts[k].got; t += dlParts[k].total; }
+  for (const k in dlParts){
+    g += dlParts[k].got;
+    t += Math.max(dlParts[k].total, dlParts[k].got);   // 到手的部分一定算进分母，避免出现超过 100%
+  }
   const line = t
-    ? '下载中 ' + (g / 1048576).toFixed(1) + ' / ' + (t / 1048576).toFixed(1) + 'MB'
+    ? '下载中 ' + Math.min(100, Math.round(g / t * 100)) + '% · ' + (g / 1048576).toFixed(1) + 'MB'
     : '下载中 ' + (g / 1048576).toFixed(1) + 'MB';
   setCamStat(line);
   if (toastEl.classList.contains('show')){
