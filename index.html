@@ -55,6 +55,18 @@
   .boot.hide{opacity:0;pointer-events:none}
   .boot.warn{background:rgba(44,14,20,.94);border-color:rgba(255,120,120,.45);color:#ffdada}
   .boot a{color:#ffe1a8}
+
+  /* 隐藏模式：界面全部淡出，只剩树（连点右上角 5 下 / 按 H 恢复） */
+  #hotspot{position:fixed;top:10px;right:0;width:92px;height:92px;z-index:30;background:transparent;
+           -webkit-tap-highlight-color:transparent}
+  .dock,#hint,#cam,.pcap,.toast,.head p{transition:opacity .45s}
+  body.stealth .dock,
+  body.stealth #hint,
+  body.stealth #cam,
+  body.stealth .pcap,
+  body.stealth .toast,
+  body.stealth .head p{opacity:0 !important;pointer-events:none !important}
+  body.stealth{cursor:default}
   @media (max-width:560px){
     #cam{width:104px;height:78px}
     .dock{gap:8px}
@@ -98,6 +110,7 @@
 <input id="filePhoto" type="file" accept="image/*" multiple style="display:none">
 
 <div class="toast" id="toast"></div>
+<div id="hotspot" aria-hidden="true"></div>
 
 <script>
 // 启动兜底：模块加载失败或浏览器太旧时给出可读提示，而不是一直白屏
@@ -1312,6 +1325,55 @@ btnMusic.addEventListener('click', () => {
 
 // 手势"散开/聚拢"的响应速度：数值越大越快（原来 4.5，现在放慢到 0.75，整段约 3 秒）
 const SPREAD_SPEED = 0.75;
+
+/* ---------- 隐藏模式：界面全藏起来，只剩树 ---------- */
+const STEALTH_KEY = 'tree-stealth';
+const hotspot = document.getElementById('hotspot');
+let stealthOn = false;
+
+function setStealth(on, silent){
+  stealthOn = on;
+  document.body.classList.toggle('stealth', on);
+  try { localStorage.setItem(STEALTH_KEY, on ? '1' : '0'); } catch(_){}
+  if (silent) return;
+  if (on){
+    toast('已隐藏所有按钮。<br><small>想调回来：连点屏幕右上角 5 下（或按键盘 H）</small>', 3200);
+  } else {
+    toast('界面已恢复。<br><small>再连点右上角 5 下可以重新隐藏</small>', 2600);
+  }
+}
+
+function toggleStealth(){
+  if (!stealthOn){
+    // 先提示再淡出，否则提示自己也被藏了
+    toast('已隐藏所有按钮。<br><small>恢复方式：连点右上角 5 下（或按 H）</small>', 1600);
+    setTimeout(() => setStealth(true, true), 1250);
+  } else {
+    setStealth(false, false);
+  }
+}
+
+// 右上角隐形热区：4 秒内点 5 下切换
+let tapTimes = [];
+hotspot.addEventListener('click', () => {
+  const now = performance.now();
+  tapTimes = tapTimes.filter(t => now - t < 4000);
+  tapTimes.push(now);
+  if (tapTimes.length >= 5){ tapTimes = []; toggleStealth(); }
+});
+hotspot.addEventListener('contextmenu', e => e.preventDefault());
+
+// 键盘 H 也能切换（无摄像头/电脑上调试方便）
+addEventListener('keydown', e => {
+  if (e.key === 'h' || e.key === 'H') toggleStealth();
+});
+
+// 记住上次状态：开机直接处于隐藏模式，看不到任何按钮
+(function restoreStealth(){
+  let on = false;
+  try { on = localStorage.getItem(STEALTH_KEY) === '1'; } catch(_){}
+  if (on) setStealth(true, true);
+})();
 
 /* ---------- 换色：几套预设配色，点「换颜色」循环切换 ---------- */
 const PALETTES = [
