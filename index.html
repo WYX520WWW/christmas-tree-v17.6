@@ -765,17 +765,117 @@ function toast(html, ms = 3600){
   toast._t = setTimeout(() => toastEl.classList.remove('show'), ms);
 }
 
-let landmarker = null, camStream = null, detecting = false;
+let landmarker = null, camStream = null, detecting = false, modelBytes = null;
 const camStat = document.getElementById('camStat');
 function setCamStat(text){ if (camStat) camStat.textContent = text || ''; }
 
+/* ---------- 依赖源：国内 npm 镜像优先，本站 / GitHub 加速镜像兜底 ---------- */
+const MP_CDN = 'https://registry.npmmirror.com/@mediapipe/tasks-vision/0.10.14/files';
+
+const BUNDLE_URLS = [
+  MP_CDN + '/vision_bundle.mjs',
+  './vision_bundle.mjs'
+];
+
+/* MediaPipe 会拼成 `${base}/vision_wasm_internal.js`，所以这里不带结尾斜杠 */
+const WASM_BASES = [
+  MP_CDN + '/wasm',
+  '.'
+];
+
+/* 模型 7.5MB，本站优先，其次国内可达的 GitHub 加速镜像（均带 CORS） */
+const MODEL_BASES = [
+  '',
+  'https://ghproxy.net/https://raw.githubusercontent.com/WYX520WWW/christmas-tree-v17.6/main/',
+  'https://gh-proxy.com/https://raw.githubusercontent.com/WYX520WWW/christmas-tree-v17.6/main/',
+  'https://ghfast.top/https://raw.githubusercontent.com/WYX520WWW/christmas-tree-v17.6/main/'
+];
+
+/* 浏览器是否支持 WebAssembly SIMD（决定取哪个 wasm） */
+const simdOK = (() => {
+  try {
+    return WebAssembly.validate(new Uint8Array([
+      0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11
+    ]));
+  } catch(_){ return false; }
+})();
+
+let dlParts = {}, dlAt = 0;
+function noteProgress(key, got, total){
+  dlParts[key] = { got, total };
+  const now = performance.now();
+  if (now - dlAt < 200) return;
+  dlAt = now;
+  let g = 0, t = 0;
+  for (const k in dlParts){ g += dlParts[k].got; t += dlParts[k].total; }
+  const line = t
+    ? '下载中 ' + (g / 1048576).toFixed(1) + ' / ' + (t / 1048576).toFixed(1) + 'MB'
+    : '下载中 ' + (g / 1048576).toFixed(1) + 'MB';
+  setCamStat(line);
+  if (toastEl.classList.contains('show')){
+    toastEl.innerHTML = '正在准备手势模型…<br><small>' + line + '，第一次会慢一点，之后就快了</small>';
+  }
+}
+
+/* 带进度、15 秒无数据自动放弃（好换下一个源） */
+async function fetchWithProgress(url, key, hintMB){
+  const ctrl = new AbortController();
+  let lastBeat = performance.now(), got = 0;
+  const watchdog = setInterval(() => {
+    if (performance.now() - lastBeat > 15000) ctrl.abort();
+  }, 1000);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = Number(res.headers.get('content-length')) || Math.round((hintMB || 0) * 1048576);
+    noteProgress(key, 0, total);
+    if (!res.body || !res.body.getReader){
+      const ab = await res.arrayBuffer();
+      got = ab.byteLength;
+      noteProgress(key, got, total || got);
+      return new Uint8Array(ab);
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    for(;;){
+      const r = await reader.read();
+      if (r.done) break;
+      chunks.push(r.value);
+      got += r.value.byteLength;
+      lastBeat = performance.now();
+      noteProgress(key, got, total);
+    }
+    const out = new Uint8Array(got);
+    let off = 0;
+    for (const c of chunks){ out.set(c, off); off += c.byteLength; }
+    return out;
+  } finally {
+    clearInterval(watchdog);
+  }
+}
+
+/* 依次试各个源，谁先成功用谁；返回数据和实际命中的源（用于后面让 MediaPipe 也从同一个源取 wasm） */
+async function fetchBytes(name, key, hintMB, bases){
+  const list = bases || MODEL_BASES;
+  let lastErr = null;
+  for (const raw of list){
+    const base = raw.replace(/\/+$/, '');
+    const url = base ? base + '/' + name : './' + name;
+    try {
+      const buf = await fetchWithProgress(url, key, hintMB);
+      return { buf, base: base || '.' };
+    } catch(e){ lastErr = e; }
+  }
+  throw lastErr || new Error('下载失败：' + name);
+}
+
 // 手机（尤其 iOS）GPU 委托常失败，失败时退回 CPU
 async function buildLandmarker(vision, fileset, delegate){
+  const baseOptions = modelBytes
+    ? { modelAssetBuffer: modelBytes.slice(), delegate }   // 每次给一份新副本，避免被上一次初始化吃掉
+    : { modelAssetPath: './hand_landmarker.task', delegate };
   return vision.HandLandmarker.createFromOptions(fileset, {
-    baseOptions: {
-      modelAssetPath: './hand_landmarker.task',
-      delegate
-    },
+    baseOptions,
     runningMode: 'VIDEO',
     numHands: 1,
     minHandDetectionConfidence: 0.5,
@@ -801,28 +901,8 @@ async function enableGesture(){
     toast('微信内置浏览器通常会拦住摄像头。<br><small>点右上角「···」→ 在浏览器打开，手势就能用了。</small>', 8000);
   }
 
-  // 手机上 17MB 依赖下载慢，给出秒数反馈，避免像“点了没反应”
-  let secs = 0;
-  const loadTimer = setInterval(() => {
-    secs += 1;
-    setCamStat('模型加载中 ' + secs + 's');
-  }, 1000);
-
+  // 先开摄像头：立刻能看到自己，再去下模型，手机上才有“点到了”的反馈
   try {
-    const vision = await import('./vision_bundle.mjs');
-    const { FilesetResolver } = vision;
-
-    if (!landmarker){
-      toast('正在加载手势模型…<br><small>首次需要下载约 17MB，之后会走缓存；手机用流量会慢一点</small>', 20000);
-      const fileset = await FilesetResolver.forVisionTasks('.');
-      try {
-        landmarker = await buildLandmarker(vision, fileset, 'GPU');
-      } catch (e1){
-        setCamStat('GPU 不可用，改用 CPU…');
-        landmarker = await buildLandmarker(vision, fileset, 'CPU');
-      }
-    }
-
     let stream = null;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -835,9 +915,53 @@ async function enableGesture(){
     camStream = stream;
     videoEl.srcObject = camStream;
     try { await videoEl.play(); } catch(_){}
+    camBox.classList.add('show');
+  } catch (camErr){
+    btnCam.disabled = false;
+    btnCam.textContent = '开启手势';
+    setCamStat('');
+    const msg = String(camErr && camErr.message || camErr);
+    const denied = /NotAllowed|Permission|denied/i.test(msg);
+    const noCam  = /NotFound|DevicesNotFound|no camera/i.test(msg);
+    toast(
+      (denied ? '摄像头权限被拒绝了。' : noCam ? '没找到摄像头。' : '摄像头打不开。') +
+      '<br><small>' + msg.slice(0, 100) + '</small>' +
+      '<br><small>已切到触摸模式：拖动旋转、点击放烟花。</small>',
+      9000
+    );
+    hintEl.innerHTML = '拖动旋转 · 滚轮缩放 · 点击夜空放烟花';
+    return;
+  }
+
+  try {
+    let vision = null, impErr = null;
+    for (const u of BUNDLE_URLS){
+      try { vision = await import(u); break; } catch(e){ impErr = e; }
+    }
+    if (!vision) throw impErr || new Error('手势脚本加载失败');
+    const { FilesetResolver } = vision;
+
+    if (!landmarker){
+      setCamStat('准备模型…');
+      const wasmName = simdOK ? 'vision_wasm_internal.wasm' : 'vision_wasm_nosimd_internal.wasm';
+      // 模型（7.5MB）和 wasm（9MB）同时下，任一源先到先用；带进度
+      const both = await Promise.all([
+        fetchBytes('hand_landmarker.task', '模型', 7.5, MODEL_BASES),
+        fetchBytes(wasmName, 'wasm', 9.0, WASM_BASES).catch(() => null)
+      ]);
+      modelBytes = both[0].buf;
+      const wasmBase = both[1] ? both[1].base : '.';
+      setCamStat('初始化模型…');
+      const fileset = await FilesetResolver.forVisionTasks(wasmBase);
+      try {
+        landmarker = await buildLandmarker(vision, fileset, 'GPU');
+      } catch (e1){
+        setCamStat('GPU 不可用，换 CPU…');
+        landmarker = await buildLandmarker(vision, fileset, 'CPU');
+      }
+    }
 
     landCv.width = 160; landCv.height = 120;
-    camBox.classList.add('show');
     btnCam.textContent = '手势已开启';
     btnCam.classList.add('on');
     btnCam.disabled = false;
@@ -846,21 +970,18 @@ async function enableGesture(){
     setCamStat('把手放进画面');
     hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · <b>1</b> 快转 · <b>L</b> 看照片<span style="opacity:.7">(食指弯一下换一张)</span> · <b>3</b> Love You';
     toastEl.classList.remove('show');
-    clearInterval(loadTimer);
     detectLoop();
   } catch (err){
-    clearInterval(loadTimer);
     btnCam.disabled = false;
-    btnCam.textContent = '开启手势';
+    btnCam.textContent = '重新开启';
     setCamStat('');
     const msg = String(err && err.message || err);
-    const denied = /NotAllowed|Permission|denied/i.test(msg);
-    const noCam  = /NotFound|DevicesNotFound|no camera/i.test(msg);
+    const net = /HTTP|fetch|Failed|下载失败|abort/i.test(msg);
     toast(
-      (denied ? '摄像头权限被拒绝了。' : noCam ? '没找到摄像头。' : '手势模式启动失败。') +
-      '<br><small>' + msg.slice(0, 120) + '</small>' +
-      '<br><small>已自动切到触摸模式：拖动旋转、双指缩放、点击放烟花。</small>',
-      8000
+      (net ? '手势模型没下载完（网络太慢或被拦了）。' : '手势模式启动失败。') +
+      '<br><small>' + msg.slice(0, 100) + '</small>' +
+      '<br><small>' + (net ? '换个网（比如切 5G/4G 或用 Wi-Fi）再点一次「重新开启」。' : '可以再点一次「重新开启」试试。') + '</small>',
+      10000
     );
     hintEl.innerHTML = '拖动旋转 · 滚轮缩放 · 点击夜空放烟花';
   }
