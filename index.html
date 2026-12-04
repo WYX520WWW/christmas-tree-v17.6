@@ -32,6 +32,8 @@
        backdrop-filter:blur(8px);transition:.25s;white-space:nowrap}
   .btn:hover{background:rgba(28,42,72,.85);border-color:rgba(255,255,255,.35);transform:translateY(-1px)}
   .btn.on{background:rgba(255,202,110,.16);border-color:rgba(255,202,110,.55);color:#ffe6b6}
+  .btn.mini{padding:7px 12px;font-size:12px;opacity:.72}
+  .btn.mini:hover{opacity:1}
   .btn[disabled]{opacity:.45;cursor:default;transform:none}
   #cam{position:fixed;left:max(14px,2vw);bottom:max(14px,2.4vh);width:150px;height:112px;border-radius:12px;
        overflow:hidden;z-index:7;display:none;border:1px solid rgba(255,255,255,.16);
@@ -105,6 +107,7 @@
   <button class="btn" id="btnAddPhoto" style="display:none" title="再挂几张，不替换已挂的照片">＋</button>
   <button class="btn" id="btnPick" title="选择本机音乐文件，仅本地播放，不会上传">换歌</button>
   <button class="btn" id="btnMusic">音乐</button>
+  <button class="btn mini" id="btnHide" title="藏起所有按钮，只留圣诞树">隐藏</button>
 </div>
 <input id="fileAudio" type="file" accept="audio/*" style="display:none">
 <input id="filePhoto" type="file" accept="image/*" multiple style="display:none">
@@ -1353,7 +1356,7 @@ function toggleStealth(){
   }
 }
 
-// 右上角隐形热区：4 秒内点 5 下切换
+// 右上角隐形热区：4 秒内点 5 下切换（备用入口）
 let tapTimes = [];
 hotspot.addEventListener('click', () => {
   const now = performance.now();
@@ -1362,6 +1365,9 @@ hotspot.addEventListener('click', () => {
   if (tapTimes.length >= 5){ tapTimes = []; toggleStealth(); }
 });
 hotspot.addEventListener('contextmenu', e => e.preventDefault());
+
+// 「隐藏」按钮：直接进隐藏模式
+document.getElementById('btnHide').addEventListener('click', toggleStealth);
 
 // 键盘 H 也能切换（无摄像头/电脑上调试方便）
 addEventListener('keydown', e => {
