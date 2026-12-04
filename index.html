@@ -58,9 +58,7 @@
   .boot.warn{background:rgba(44,14,20,.94);border-color:rgba(255,120,120,.45);color:#ffdada}
   .boot a{color:#ffe1a8}
 
-  /* 隐藏模式：界面全部淡出，只剩树（连点右上角 5 下 / 按 H 恢复） */
-  #hotspot{position:fixed;top:10px;right:0;width:92px;height:92px;z-index:30;background:transparent;
-           -webkit-tap-highlight-color:transparent}
+  /* 隐藏模式：界面全部淡出，只剩树（3 秒内任意点屏幕 3 下恢复） */
   .dock,#hint,#cam,.pcap,.toast,.head p{transition:opacity .45s}
   body.stealth .dock,
   body.stealth #hint,
@@ -113,7 +111,6 @@
 <input id="filePhoto" type="file" accept="image/*" multiple style="display:none">
 
 <div class="toast" id="toast"></div>
-<div id="hotspot" aria-hidden="true"></div>
 
 <script>
 // 启动兜底：模块加载失败或浏览器太旧时给出可读提示，而不是一直白屏
@@ -1331,40 +1328,38 @@ const SPREAD_SPEED = 0.75;
 
 /* ---------- 隐藏模式：界面全藏起来，只剩树 ---------- */
 const STEALTH_KEY = 'tree-stealth';
-const hotspot = document.getElementById('hotspot');
 let stealthOn = false;
+let tapTimes = [];   // 隐藏时用来数“3 秒内点 3 下”
 
 function setStealth(on, silent){
   stealthOn = on;
   document.body.classList.toggle('stealth', on);
+  tapTimes = [];
   try { localStorage.setItem(STEALTH_KEY, on ? '1' : '0'); } catch(_){}
   if (silent) return;
-  if (on){
-    toast('已隐藏所有按钮。<br><small>想调回来：连点屏幕右上角 5 下（或按键盘 H）</small>', 3200);
-  } else {
-    toast('界面已恢复。<br><small>再连点右上角 5 下可以重新隐藏</small>', 2600);
+  if (!on){
+    toast('界面已恢复。<br><small>想再隐藏：点右下角「隐藏」</small>', 2600);
   }
 }
 
 function toggleStealth(){
   if (!stealthOn){
-    // 先提示再淡出，否则提示自己也被藏了
-    toast('已隐藏所有按钮。<br><small>恢复方式：连点右上角 5 下（或按 H）</small>', 1600);
-    setTimeout(() => setStealth(true, true), 1250);
+    // 先把“怎么退出”講清楚，再淡出（提示本身也会被隐藏）
+    toast('已隐藏所有按钮。<br><small>恢复方法：<b>3 秒内在屏幕上任意点 3 下</b><br>（电脑上也可以按 H 键）</small>', 3200);
+    setTimeout(() => setStealth(true, true), 2800);
   } else {
     setStealth(false, false);
   }
 }
 
-// 右上角隐形热区：4 秒内点 5 下切换（备用入口）
-let tapTimes = [];
-hotspot.addEventListener('click', () => {
+// 隐藏状态下：3 秒内任意点屏幕 3 下 → 恢复界面
+document.addEventListener('click', () => {
+  if (!stealthOn) return;               // 只在隐藏时生效，平时点烟花不会误触
   const now = performance.now();
-  tapTimes = tapTimes.filter(t => now - t < 4000);
+  tapTimes = tapTimes.filter(t => now - t < 3000);
   tapTimes.push(now);
-  if (tapTimes.length >= 5){ tapTimes = []; toggleStealth(); }
-});
-hotspot.addEventListener('contextmenu', e => e.preventDefault());
+  if (tapTimes.length >= 3){ tapTimes = []; setStealth(false, false); }
+}, true);
 
 // 「隐藏」按钮：直接进隐藏模式
 document.getElementById('btnHide').addEventListener('click', toggleStealth);
