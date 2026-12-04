@@ -101,8 +101,8 @@
 // 启动兜底：模块加载失败或浏览器太旧时给出可读提示，而不是一直白屏
 (function () {
   var warned = false;
-  function tip(html) {
-    if (warned) return;
+  function tip(html, force) {
+    if (warned && !force) return;
     warned = true;
     var el = document.getElementById('boot');
     if (!el) return;
@@ -118,9 +118,14 @@
   }, true);
   setTimeout(function () {
     if (!window.__treeReady) {
-      tip('页面没有正常启动。<br><small>多半是浏览器版本太旧（iOS 需 16.4+、安卓 Chrome 需 89+），或者页面资源没加载完。<br>换 Chrome / Safari 新版本打开，或者点 <a href="./classic.html">经典版</a> 试试。</small>');
+      tip('还在加载…<br><small>网速慢的时候第一次打开要等一会儿。如果一直停在这里，可能是浏览器版本太旧（iOS 需 16.4+、安卓 Chrome 需 89+），换新的 Safari / Chrome 打开，或者点 <a href="./classic.html">经典版</a> 试试。</small>');
     }
-  }, 12000);
+  }, 22000);
+  setTimeout(function () {
+    if (!window.__treeReady) {
+      tip('页面没有正常启动。<br><small>多半是浏览器版本太旧（iOS 需 16.4+、安卓 Chrome 需 89+），或者网络没把脚本加载完。换新的 Safari / Chrome 打开，或者点 <a href="./classic.html">经典版</a> 试试。</small>', true);
+    }
+  }, 40000);
 })();
 </script>
 
@@ -133,7 +138,15 @@
 </script>
 
 <script type="module">
-import * as THREE from 'three';
+/* three.js 也从国内镜像拿，失败再回本站：手机上第一次打开会快很多 */
+let THREE = null;
+for (const u of [
+  'https://registry.npmmirror.com/three/0.169.0/files/build/three.module.js',
+  './three.module.js'
+]){
+  try { THREE = await import(u); break; } catch(e){}
+}
+if (!THREE) throw new Error('three.js 加载失败');
 
 /* ---------- 基础场景 ---------- */
 const isTouch = matchMedia('(hover:none)').matches || 'ontouchstart' in window;
