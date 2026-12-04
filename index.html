@@ -44,6 +44,13 @@
          font-size:13px;line-height:1.7;color:#cfdcf5;max-width:min(86vw,420px);display:none}
   .toast.show{display:block}
   .toast small{color:#8296b8}
+  .boot{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:12;
+        padding:14px 20px;border-radius:12px;background:rgba(8,12,24,.72);
+        border:1px solid rgba(255,255,255,.12);color:#cfdcf5;font-size:13px;line-height:1.7;
+        text-align:center;max-width:min(86vw,420px);transition:opacity .5s}
+  .boot.hide{opacity:0;pointer-events:none}
+  .boot.warn{background:rgba(44,14,20,.94);border-color:rgba(255,120,120,.45);color:#ffdada}
+  .boot a{color:#ffe1a8}
   @media (max-width:560px){
     #cam{width:104px;height:78px}
     .dock{gap:8px}
@@ -53,6 +60,8 @@
 </head>
 <body>
 <canvas id="scene"></canvas>
+
+<div class="boot" id="boot">正在载入圣诞树…</div>
 
 <div class="head">
   <h1>Merry Christmas</h1>
@@ -80,10 +89,37 @@
 
 <div class="toast" id="toast"></div>
 
+<script>
+// 启动兜底：模块加载失败或浏览器太旧时给出可读提示，而不是一直白屏
+(function () {
+  var warned = false;
+  function tip(html) {
+    if (warned) return;
+    warned = true;
+    var el = document.getElementById('boot');
+    if (!el) return;
+    el.innerHTML = html;
+    el.classList.add('warn');
+  }
+  window.__bootTip = tip;
+  window.addEventListener('error', function (e) {
+    var t = e && e.target;
+    if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+      tip('有资源没加载成功，先刷新试试。<br><small>还不行就换个浏览器：iPhone 用 iOS 16.4 以上的 Safari，安卓用 Chrome 89 以上。</small>');
+    }
+  }, true);
+  setTimeout(function () {
+    if (!window.__treeReady) {
+      tip('页面没有正常启动。<br><small>多半是浏览器版本太旧（iOS 需 16.4+、安卓 Chrome 需 89+），或者页面资源没加载完。<br>换 Chrome / Safari 新版本打开，或者点 <a href="./classic.html">经典版</a> 试试。</small>');
+    }
+  }, 12000);
+})();
+</script>
+
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"
+    "three": "./three.module.js"
   }
 }
 </script>
@@ -725,17 +761,15 @@ async function enableGesture(){
   btnCam.disabled = true;
   btnCam.textContent = '加载中…';
   try {
-    const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+    const vision = await import('./vision_bundle.mjs');
     const { HandLandmarker, FilesetResolver } = vision;
 
     if (!landmarker){
-      toast('正在加载手势模型…<br><small>首次需要下载约 8MB</small>', 12000);
-      const fileset = await FilesetResolver.forVisionTasks(
-        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
-      );
+      toast('正在加载手势模型…<br><small>首次需要下载约 8MB，之后会走缓存</small>', 12000);
+      const fileset = await FilesetResolver.forVisionTasks('.');
       landmarker = await HandLandmarker.createFromOptions(fileset, {
         baseOptions: {
-          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+          modelAssetPath: './hand_landmarker.task',
           delegate: 'GPU'
         },
         runningMode: 'VIDEO',
@@ -1153,6 +1187,15 @@ function animate(){
   renderer.render(scene, camera);
 }
 animate();
+
+// 启动成功：收起「正在载入」提示（给启动兜底脚本的标记）
+window.__treeReady = true;
+(function () {
+  const el = document.getElementById('boot');
+  if (!el) return;
+  el.classList.add('hide');
+  setTimeout(() => el.remove(), 700);
+})();
 
 /* ---------- 自适应 ---------- */
 addEventListener('resize', () => {
