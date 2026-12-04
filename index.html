@@ -39,6 +39,9 @@
   #cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:.55}
   #cam canvas{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1)}
   #cam .lab{position:absolute;left:8px;top:6px;font-size:10px;letter-spacing:.16em;color:#9fb4d8;z-index:2}
+  #camStat{position:absolute;left:0;right:0;bottom:0;padding:3px 6px;font-size:10px;line-height:1.3;
+           color:#ffe1a8;background:rgba(6,10,20,.66);text-align:center;z-index:2;
+           white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;text-align:center;
          padding:18px 24px;border-radius:14px;background:rgba(10,16,30,.9);border:1px solid rgba(255,255,255,.14);
          font-size:13px;line-height:1.7;color:#cfdcf5;max-width:min(86vw,420px);display:none}
@@ -55,6 +58,10 @@
     #cam{width:104px;height:78px}
     .dock{gap:8px}
     .btn{padding:8px 12px;font-size:12px}
+  }
+  @media (max-width:560px) and (hover:none){
+    /* 手机上关掉粒子投影式开销，保住帧率 */
+    #hint{font-size:11px;line-height:1.7;padding:0 12px}
   }
 </style>
 </head>
@@ -73,8 +80,9 @@
 
 <div id="cam">
   <span class="lab">CAM</span>
-  <video id="video" playsinline muted></video>
+  <video id="video" playsinline muted autoplay></video>
   <canvas id="land"></canvas>
+  <div id="camStat"></div>
 </div>
 
 <div class="dock">
@@ -128,9 +136,11 @@
 import * as THREE from 'three';
 
 /* ---------- 基础场景 ---------- */
+const isTouch = matchMedia('(hover:none)').matches || 'ontouchstart' in window;
+const PR_CAP  = isTouch ? 1.35 : 2;   // 手机上限制像素比，省一半以上填充开销
 const canvas   = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({canvas, antialias:!isTouch, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, PR_CAP));
 renderer.setSize(innerWidth, innerHeight);
 
 const scene  = new THREE.Scene();
@@ -756,34 +766,75 @@ function toast(html, ms = 3600){
 }
 
 let landmarker = null, camStream = null, detecting = false;
+const camStat = document.getElementById('camStat');
+function setCamStat(text){ if (camStat) camStat.textContent = text || ''; }
+
+// 手机（尤其 iOS）GPU 委托常失败，失败时退回 CPU
+async function buildLandmarker(vision, fileset, delegate){
+  return vision.HandLandmarker.createFromOptions(fileset, {
+    baseOptions: {
+      modelAssetPath: './hand_landmarker.task',
+      delegate
+    },
+    runningMode: 'VIDEO',
+    numHands: 1,
+    minHandDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.45
+  });
+}
 
 async function enableGesture(){
   btnCam.disabled = true;
   btnCam.textContent = '加载中…';
+  setCamStat('模型加载中…');
+
+  const ua = navigator.userAgent || '';
+  const inWx = /MicroMessenger|WeChat/i.test(ua);
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    btnCam.disabled = false;
+    btnCam.textContent = '开启手势';
+    setCamStat('');
+    toast('这个浏览器不允许网页调用摄像头。<br><small>请用系统自带的 Safari / Chrome 打开这个网址；如果在微信里，点右上角「···」→ 在浏览器打开。</small>', 9000);
+    return;
+  }
+  if (inWx){
+    toast('微信内置浏览器通常会拦住摄像头。<br><small>点右上角「···」→ 在浏览器打开，手势就能用了。</small>', 8000);
+  }
+
+  // 手机上 17MB 依赖下载慢，给出秒数反馈，避免像“点了没反应”
+  let secs = 0;
+  const loadTimer = setInterval(() => {
+    secs += 1;
+    setCamStat('模型加载中 ' + secs + 's');
+  }, 1000);
+
   try {
     const vision = await import('./vision_bundle.mjs');
-    const { HandLandmarker, FilesetResolver } = vision;
+    const { FilesetResolver } = vision;
 
     if (!landmarker){
-      toast('正在加载手势模型…<br><small>首次需要下载约 8MB，之后会走缓存</small>', 12000);
+      toast('正在加载手势模型…<br><small>首次需要下载约 17MB，之后会走缓存；手机用流量会慢一点</small>', 20000);
       const fileset = await FilesetResolver.forVisionTasks('.');
-      landmarker = await HandLandmarker.createFromOptions(fileset, {
-        baseOptions: {
-          modelAssetPath: './hand_landmarker.task',
-          delegate: 'GPU'
-        },
-        runningMode: 'VIDEO',
-        numHands: 1,
-        minHandDetectionConfidence: 0.55,
-        minTrackingConfidence: 0.5
-      });
+      try {
+        landmarker = await buildLandmarker(vision, fileset, 'GPU');
+      } catch (e1){
+        setCamStat('GPU 不可用，改用 CPU…');
+        landmarker = await buildLandmarker(vision, fileset, 'CPU');
+      }
     }
 
-    camStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
-    });
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
+      });
+    } catch (e0){
+      // 部分安卓机不支持 facingMode 约束，退一步再要一次
+      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    }
+    camStream = stream;
     videoEl.srcObject = camStream;
-    await videoEl.play();
+    try { await videoEl.play(); } catch(_){}
 
     landCv.width = 160; landCv.height = 120;
     camBox.classList.add('show');
@@ -792,18 +843,24 @@ async function enableGesture(){
     btnCam.disabled = false;
     handActive = true;
     lastHandAt = performance.now();
+    setCamStat('把手放进画面');
     hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · <b>1</b> 快转 · <b>L</b> 看照片<span style="opacity:.7">(食指弯一下换一张)</span> · <b>3</b> Love You';
     toastEl.classList.remove('show');
+    clearInterval(loadTimer);
     detectLoop();
   } catch (err){
+    clearInterval(loadTimer);
     btnCam.disabled = false;
     btnCam.textContent = '开启手势';
+    setCamStat('');
     const msg = String(err && err.message || err);
     const denied = /NotAllowed|Permission|denied/i.test(msg);
+    const noCam  = /NotFound|DevicesNotFound|no camera/i.test(msg);
     toast(
-      (denied ? '摄像头权限被拒绝了。' : '手势模式启动失败。') +
-      '<br><small>已自动切到鼠标/触摸模式：拖动旋转、点击放烟花。</small>',
-      6000
+      (denied ? '摄像头权限被拒绝了。' : noCam ? '没找到摄像头。' : '手势模式启动失败。') +
+      '<br><small>' + msg.slice(0, 120) + '</small>' +
+      '<br><small>已自动切到触摸模式：拖动旋转、双指缩放、点击放烟花。</small>',
+      8000
     );
     hintEl.innerHTML = '拖动旋转 · 滚轮缩放 · 点击夜空放烟花';
   }
@@ -838,6 +895,7 @@ function detectLoop(){
     let prevOne = false;             // 「1」旋转模式：只在刚比出 1 时给一次初速度
     let lFrames = 0;                 // 「L」手势连续帧数（调出照片）
     let curlFrames = 0;              // 食指弯曲累计帧数（换下一张）
+    let statAt = 0;
     const tick = () => {
       if (!handActive) { detecting = false; return; }
       const now = performance.now();
@@ -846,6 +904,7 @@ function detectLoop(){
       if (res && res.landmarks && res.landmarks.length){
         const lm = res.landmarks[0];
         lastHandAt = now;
+        if (now - statAt > 800){ statAt = now; setCamStat('已识别到手'); }
 
         // 手掌尺度（归一化）：腕点 → 中指根
         const scale = Math.max(D2(lm[0], lm[9]), 1e-3);
@@ -909,6 +968,7 @@ function detectLoop(){
         lFrames = 0;
         photoOpen = false;
         drawLandmarks(null, 0);
+        if (now - statAt > 800){ statAt = now; setCamStat('没检测到手'); }
       }
       requestAnimationFrame(tick);
     };
@@ -1200,7 +1260,7 @@ window.__treeReady = true;
 /* ---------- 自适应 ---------- */
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, PR_CAP));
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   uniforms.uPixel.value = renderer.getPixelRatio();
