@@ -867,6 +867,28 @@ async function fetchWithProgress(url, key, hintMB){
   }
 }
 
+/* 模型下载成功后存进 Cache Storage：第二次打开直接用，不再等 7.5MB */
+const MODEL_CACHE = 'tree-hand-model-v1';
+async function readModelCache(){
+  try {
+    if (!('caches' in window)) return null;
+    const c = await caches.open(MODEL_CACHE);
+    const r = await c.match('./hand_landmarker.task');
+    if (!r) return null;
+    const buf = new Uint8Array(await r.arrayBuffer());
+    return buf.byteLength > 1000000 ? buf : null;
+  } catch(_){ return null; }
+}
+async function writeModelCache(buf){
+  try {
+    if (!('caches' in window)) return;
+    const c = await caches.open(MODEL_CACHE);
+    await c.put('./hand_landmarker.task', new Response(buf, {
+      headers: { 'content-type': 'application/octet-stream' }
+    }));
+  } catch(_){}
+}
+
 /* 依次试各个源，谁先成功用谁；返回数据和实际命中的源（用于后面让 MediaPipe 也从同一个源取 wasm） */
 async function fetchBytes(name, key, hintMB, bases){
   const list = bases || MODEL_BASES;
@@ -957,9 +979,12 @@ async function enableGesture(){
     if (!landmarker){
       setCamStat('准备模型…');
       const wasmName = simdOK ? 'vision_wasm_internal.wasm' : 'vision_wasm_nosimd_internal.wasm';
+      const cached = await readModelCache();
       // 模型（7.5MB）和 wasm（9MB）同时下，任一源先到先用；带进度
       const both = await Promise.all([
-        fetchBytes('hand_landmarker.task', '模型', 7.5, MODEL_BASES),
+        cached ? Promise.resolve({ buf: cached, base: '.' })
+               : fetchBytes('hand_landmarker.task', '模型', 7.5, MODEL_BASES)
+                   .then(r => { writeModelCache(r.buf); return r; }),
         fetchBytes(wasmName, 'wasm', 9.0, WASM_BASES).catch(() => null)
       ]);
       modelBytes = both[0].buf;
