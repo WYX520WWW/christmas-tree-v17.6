@@ -1,0 +1,1896 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#04060f">
+<title>Merry Christmas · 手势交互圣诞树</title>
+<meta name="description" content="张开手掌，星光散开；握紧拳头，聚成圣诞树。摄像头手势识别 + 粒子圣诞树。">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#04060f}
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+       background:radial-gradient(120% 90% at 50% 0%,#0b1530 0%,#060a18 45%,#03050c 100%);color:#eaf0ff}
+  #scene{position:fixed;inset:0;display:block}
+  .head{position:fixed;top:max(22px,4vh);left:0;right:0;text-align:center;pointer-events:none;z-index:5}
+  .head h1{font-size:clamp(22px,3.4vw,42px);font-weight:400;letter-spacing:.22em;
+           font-family:"Songti SC","Times New Roman",serif;
+           color:#ffe9b8;text-shadow:0 0 26px rgba(255,214,140,.45),0 0 70px rgba(255,190,90,.22)}
+  .head p{margin-top:10px;font-size:clamp(10px,1.05vw,13px);letter-spacing:.34em;color:#8fa4c8;text-transform:uppercase}
+  .hint{position:fixed;left:0;right:0;bottom:max(18px,3vh);text-align:center;z-index:5;
+        font-size:clamp(11px,1.15vw,14px);color:#8fa4c8;letter-spacing:.08em;transition:opacity .5s}
+  .hint b{color:#ffe1a8;font-weight:500}
+  .pcap{position:fixed;left:0;right:0;bottom:max(56px,8vh);text-align:center;z-index:6;
+        font-size:clamp(11px,1.15vw,14px);color:#ffdfae;letter-spacing:.14em;
+        opacity:0;transition:opacity .35s;pointer-events:none}
+  .pcap.show{opacity:1}
+  .pcap em{font-style:normal;color:#8fa4c8;letter-spacing:.06em;margin-left:10px;font-size:.92em}
+  .dock{position:fixed;right:max(14px,2vw);bottom:max(14px,2.4vh);display:flex;gap:10px;z-index:7;
+      flex-wrap:wrap;justify-content:flex-end;max-width:calc(100vw - 24px)}
+  .btn{border:1px solid rgba(255,255,255,.18);background:rgba(12,20,38,.62);color:#dbe6ff;
+       padding:9px 15px;border-radius:999px;font-size:13px;letter-spacing:.05em;cursor:pointer;
+       backdrop-filter:blur(8px);transition:.25s;white-space:nowrap}
+  .btn:hover{background:rgba(28,42,72,.85);border-color:rgba(255,255,255,.35);transform:translateY(-1px)}
+  .btn.on{background:rgba(255,202,110,.16);border-color:rgba(255,202,110,.55);color:#ffe6b6}
+  .btn.mini{padding:7px 12px;font-size:12px;opacity:.72}
+  .btn.mini:hover{opacity:1}
+  .btn[disabled]{opacity:.45;cursor:default;transform:none}
+  #cam{position:fixed;left:max(14px,2vw);bottom:max(14px,2.4vh);width:150px;height:112px;border-radius:12px;
+       overflow:hidden;z-index:7;display:none;border:1px solid rgba(255,255,255,.16);
+       background:#080d1a;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  #cam.show{display:block}
+  #cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:.55}
+  #cam canvas{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1)}
+  #cam .lab{position:absolute;left:8px;top:6px;font-size:10px;letter-spacing:.16em;color:#9fb4d8;z-index:2}
+  #camStat{position:absolute;left:0;right:0;bottom:0;padding:3px 6px;font-size:10px;line-height:1.3;
+           color:#ffe1a8;background:rgba(6,10,20,.66);text-align:center;z-index:2;
+           white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;text-align:center;
+         padding:18px 24px;border-radius:14px;background:rgba(10,16,30,.9);border:1px solid rgba(255,255,255,.14);
+         font-size:13px;line-height:1.7;color:#cfdcf5;max-width:min(86vw,420px);display:none}
+  .toast.show{display:block}
+  .toast small{color:#8296b8}
+  .boot{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:12;
+        padding:14px 20px;border-radius:12px;background:rgba(8,12,24,.72);
+        border:1px solid rgba(255,255,255,.12);color:#cfdcf5;font-size:13px;line-height:1.7;
+        text-align:center;max-width:min(86vw,420px);transition:opacity .5s}
+  .boot.hide{opacity:0;pointer-events:none}
+  .boot.warn{background:rgba(44,14,20,.94);border-color:rgba(255,120,120,.45);color:#ffdada}
+  .boot a{color:#ffe1a8}
+
+  /* 保存时给新页面起名的弹窗 */
+  .dlg{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;
+       background:rgba(3,6,14,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  .dlg.show{display:flex}
+  .dlg-card{width:min(88vw,380px);padding:22px 22px 18px;border-radius:18px;text-align:center;
+            background:rgba(12,18,34,.96);border:1px solid rgba(255,225,168,.22);
+            box-shadow:0 20px 60px rgba(0,0,0,.55)}
+  .dlg-card h3{margin:0 0 6px;font-size:15px;font-weight:500;color:#ffe9b8;letter-spacing:.06em}
+  .dlg-card p{margin:0 0 14px;font-size:11.5px;line-height:1.6;color:#8fa4c8}
+  .dlg-card input{width:100%;box-sizing:border-box;padding:11px 13px;border-radius:10px;
+                  border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);
+                  color:#fff;font-size:14px;outline:none;font-family:inherit}
+  .dlg-card input:focus{border-color:rgba(255,225,168,.6)}
+  .dlg-row{display:flex;gap:10px;margin-top:16px}
+  .dlg-row .btn{flex:1}
+  .btn.ghost{background:transparent;color:#9fb4d8}
+  body.stealth .dlg{display:none !important}
+
+  /* 隐藏模式：界面全部淡出，只剩树（3 秒内任意点屏幕 3 下恢复） */
+  .dock,#hint,#cam,.pcap,.toast,.head p{transition:opacity .45s}
+  body.stealth .dock,
+  body.stealth #hint,
+  body.stealth #cam,
+  body.stealth .pcap,
+  body.stealth .toast,
+  body.stealth .head p{opacity:0 !important;pointer-events:none !important}
+  body.stealth{cursor:default}
+  @media (max-width:560px){
+    #cam{width:104px;height:78px}
+    .dock{gap:8px}
+    .btn{padding:8px 12px;font-size:12px}
+  }
+  @media (max-width:560px) and (hover:none){
+    /* 手机上关掉粒子投影式开销，保住帧率 */
+    #hint{font-size:11px;line-height:1.7;padding:0 12px}
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div class="boot" id="boot">正在载入圣诞树…</div>
+
+<div class="head">
+  <h1 id="title">Merry Christmas</h1>
+  <p>GESTURE · PARTICLE TREE</p>
+</div>
+
+<div class="hint" id="hint">拖动旋转 · 滚轮缩放 · 点击放烟花 · 空格散开 · 按 3 彩蛋 · 按 2 看照片</div>
+<div class="pcap" id="pcap"></div>
+
+<div id="cam">
+  <span class="lab">CAM</span>
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="land"></canvas>
+  <div id="camStat"></div>
+</div>
+
+<div class="dock">
+  <button class="btn" id="btnCam">开启手势</button>
+  <button class="btn" id="btnColor" title="给圣诞树换一套配色">换颜色</button>
+  <button class="btn" id="btnPhoto" title="选择照片挂到树上，仅本地显示，不会上传">挂照片</button>
+  <button class="btn" id="btnAddPhoto" style="display:none" title="再挂几张，不替换已挂的照片">＋</button>
+  <button class="btn" id="btnPick" title="选择本机音乐文件，仅本地播放，不会上传">换歌</button>
+  <button class="btn" id="btnMusic">音乐</button>
+  <button class="btn mini" id="btnSave" title="起个名字，生成一份属于你自己的新页面">保存</button>
+  <button class="btn mini" id="btnHide" title="藏起所有按钮，只留圣诞树">隐藏</button>
+</div>
+<input id="fileAudio" type="file" accept="audio/*" style="display:none">
+<input id="filePhoto" type="file" accept="image/*" multiple style="display:none">
+
+<div class="toast" id="toast"></div>
+
+<div class="dlg" id="saveDlg">
+  <div class="dlg-card">
+    <h3>给你的新网页起个名字</h3>
+    <p>保存后会得到一个属于你的网址，名字会显示在浏览器标签上<br>树、配色、照片都在里面，这个网址可以转发给别人看</p>
+    <input id="saveName" maxlength="24" placeholder="例如：可可的圣诞树" autocomplete="off" spellcheck="false">
+    <div class="dlg-row">
+      <button class="btn ghost" id="saveCancel">取消</button>
+      <button class="btn" id="saveOk">保存并打开</button>
+    </div>
+  </div>
+</div>
+
+<div class="dlg" id="linkDlg">
+  <div class="dlg-card">
+    <h3>你的网页网址</h3>
+    <p id="linkTip">把它复制下来就能转发，别人打开看到的就是你现在这棵树</p>
+    <input id="linkUrl" readonly autocomplete="off" spellcheck="false" style="font-size:11px">
+    <div class="dlg-row">
+      <button class="btn ghost" id="linkCopy">复制网址</button>
+      <button class="btn" id="linkClose">知道了</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// 启动兜底：模块加载失败或浏览器太旧时给出可读提示，而不是一直白屏
+(function () {
+  var warned = false;
+  function tip(html, force) {
+    if (warned && !force) return;
+    warned = true;
+    var el = document.getElementById('boot');
+    if (!el) return;
+    el.innerHTML = html;
+    el.classList.add('warn');
+  }
+  window.__bootTip = tip;
+  window.addEventListener('error', function (e) {
+    var t = e && e.target;
+    if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+      tip('有资源没加载成功，先刷新试试。<br><small>还不行就换个浏览器：iPhone 用 iOS 16.4 以上的 Safari，安卓用 Chrome 89 以上。</small>');
+    }
+  }, true);
+  setTimeout(function () {
+    if (!window.__treeReady) {
+      tip('还在加载…<br><small>网速慢的时候第一次打开要等一会儿。如果一直停在这里，可能是浏览器版本太旧（iOS 需 16.4+、安卓 Chrome 需 89+），换新的 Safari / Chrome 打开，或者点 <a href="./classic.html">经典版</a> 试试。</small>');
+    }
+  }, 22000);
+  setTimeout(function () {
+    if (!window.__treeReady) {
+      tip('页面没有正常启动。<br><small>多半是浏览器版本太旧（iOS 需 16.4+、安卓 Chrome 需 89+），或者网络没把脚本加载完。换新的 Safari / Chrome 打开，或者点 <a href="./classic.html">经典版</a> 试试。</small>', true);
+    }
+  }, 40000);
+})();
+</script>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+/* three.js 也从国内镜像拿，失败再回本站：手机上第一次打开会快很多 */
+let THREE = null;
+for (const u of [
+  'https://registry.npmmirror.com/three/0.169.0/files/build/three.module.js',
+  './three.module.js'
+]){
+  try { THREE = await import(u); break; } catch(e){}
+}
+if (!THREE) throw new Error('three.js 加载失败');
+
+/* ---------- 基础场景 ---------- */
+const isTouch = matchMedia('(hover:none)').matches || 'ontouchstart' in window;
+const PR_CAP  = isTouch ? 1.35 : 2;   // 手机上限制像素比，省一半以上填充开销
+const canvas   = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:!isTouch, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, PR_CAP));
+renderer.setSize(innerWidth, innerHeight);
+
+const scene  = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x04060f, 0.028);
+
+const camera = new THREE.PerspectiveCamera(46, innerWidth/innerHeight, 0.1, 200);
+camera.position.set(0, 2.2, 15.5);
+camera.lookAt(0, 1.4, 0);
+
+const world = new THREE.Group();      // 整体旋转
+scene.add(world);
+
+const TREE_H = 9.6;    // 树高
+const TREE_R = 3.5;    // 底半径
+const BASE_Y = -4.0;   // 树底 y
+
+/* ---------- 雪花贴图（柔和圆点） ---------- */
+function dotTexture(size = 64){
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const r = size/2;
+  const grd = g.createRadialGradient(r, r, 0, r, r, r);
+  grd.addColorStop(0,    'rgba(255,255,255,1)');
+  grd.addColorStop(0.35, 'rgba(255,255,255,.72)');
+  grd.addColorStop(0.72, 'rgba(255,255,255,.16)');
+  grd.addColorStop(1,    'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.beginPath(); g.arc(r, r, r, 0, Math.PI*2); g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const DOT = dotTexture();
+
+/* ---------- 粒子几何：树身 / 灯串 / 星星 / 树干 ---------- */
+const rnd = (a, b) => a + Math.random()*(b - a);
+
+function conePoint(y01, extra = 0){
+  // y01: 0 底部 … 1 顶点；带体积，粒子多聚在外层
+  const y = BASE_Y + y01 * TREE_H;
+  const maxR = TREE_R * Math.pow(1 - y01, 0.86);
+  const a = Math.random() * Math.PI * 2;
+  const r = maxR * Math.pow(Math.random(), 0.45) * (1 + extra);
+  // 毛刺感：径向扰动
+  const jitter = 1 + (Math.random()-0.5) * 0.16;
+  return new THREE.Vector3(
+    Math.cos(a) * r * jitter,
+    y + rnd(-0.09, 0.09),
+    Math.sin(a) * r * jitter
+  );
+}
+
+const posArr = [], colArr = [], sizeArr = [], delayArr = [], twinkleArr = [], roleArr = [];
+const scatterArr = [];
+
+function pushParticle(p, color, size, delay, twinkle, role){
+  posArr.push(p.x, p.y, p.z);
+  // 散开目标：球壳 + 一点随机
+  const a = Math.random()*Math.PI*2, b = Math.acos(rnd(-1,1));
+  const R = rnd(9, 20);
+  scatterArr.push(Math.sin(b)*Math.cos(a)*R, Math.cos(b)*R*0.8 + 1.2, Math.sin(b)*Math.sin(a)*R);
+  colArr.push(color.r, color.g, color.b);
+  sizeArr.push(size);
+  delayArr.push(delay);
+  twinkleArr.push(twinkle);
+  roleArr.push(role === 0 ? 0 : 1);   // 1 = 跟随配色（树身/灯串/星），0 = 不跟随（树干）
+}
+
+const GREEN_DARK  = new THREE.Color('#12502e');
+const GREEN_MID   = new THREE.Color('#2fa25c');
+const GREEN_LIGHT = new THREE.Color('#8ef0b4');
+const WARM        = new THREE.Color('#ffd27a');
+const WARM_2      = new THREE.Color('#ff9d5c');
+const ICE         = new THREE.Color('#a9e6ff');
+
+// 树身：2.4 万粒子
+const BODY = 42000;
+for (let i = 0; i < BODY; i++){
+  const y01 = Math.pow(Math.random(), 0.78);          // 底部更密
+  const p = conePoint(y01);
+  const c = GREEN_DARK.clone().lerp(GREEN_MID, Math.random()*0.85);
+  if (Math.random() < 0.18) c.lerp(GREEN_LIGHT, Math.random()*0.7);
+  pushParticle(p, c, rnd(0.9, 1.9), Math.random(), Math.random() < 0.12 ? 1 : 0);
+}
+
+// 螺旋灯串
+const STRANDS = 5, PER = 320;
+for (let s = 0; s < STRANDS; s++){
+  for (let i = 0; i < PER; i++){
+    const t = i / PER;
+    const y01 = t;
+    const y = BASE_Y + y01 * TREE_H;
+    const maxR = TREE_R * Math.pow(1 - y01, 0.86) * 0.96;
+    const a = s * (Math.PI*2/STRANDS) + t * Math.PI * 6.2;
+    const p = new THREE.Vector3(Math.cos(a)*maxR, y, Math.sin(a)*maxR);
+    const c = (Math.random() < 0.5 ? WARM.clone() : ICE.clone()).lerp(WARM, Math.random()*0.5);
+    pushParticle(p, c, rnd(2.0, 3.4), Math.random()*0.9, 1, 0);   // 灯串保持暖金/冰白，不跟着换色
+  }
+}
+
+// 树顶星：五角星轮廓 + 内部微光
+const STAR_Y = BASE_Y + TREE_H + 0.62;
+const STAR_R = 0.78;
+function starVertex(j){
+  const a = -Math.PI/2 + j * Math.PI/5;
+  const rad = (j % 2 === 0) ? STAR_R : STAR_R * 0.42;
+  return [Math.cos(a) * rad, Math.sin(a) * rad];
+}
+for (let i = 0; i < 460; i++){
+  let x, y;
+  if (i % 4 === 3){
+    // 内部微光
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.pow(Math.random(), 0.7) * STAR_R * 0.34;
+    x = Math.cos(a) * r; y = Math.sin(a) * r;
+  } else {
+    // 沿五角星边线分布
+    const j = Math.floor(Math.random() * 10);
+    const v1 = starVertex(j), v2 = starVertex((j + 1) % 10);
+    const k = Math.random();
+    x = v1[0] + (v2[0] - v1[0]) * k;
+    y = v1[1] + (v2[1] - v1[1]) * k;
+  }
+  const p = new THREE.Vector3(x, STAR_Y + y, rnd(-0.06, 0.06));
+  const c = new THREE.Color('#fff6d2').lerp(new THREE.Color('#ffcf6b'), Math.random()*0.55);
+  pushParticle(p, c, rnd(1.3, 2.4), Math.random()*0.55, 1, 0);   // 树顶星固定暖金，不跟着换色
+}
+
+// 树干
+for (let i = 0; i < 420; i++){
+  const a = Math.random()*Math.PI*2;
+  const r = 0.34 * Math.sqrt(Math.random());
+  const p = new THREE.Vector3(Math.cos(a)*r, BASE_Y - Math.random()*0.85, Math.sin(a)*r);
+  const c = new THREE.Color('#6b3d1f').lerp(new THREE.Color('#a9703c'), Math.random());
+  pushParticle(p, c, rnd(0.8, 1.8), Math.random(), 0, 0);   // 树干不参与换色
+}
+
+const count = posArr.length/3;
+
+/* ---------- 文字粒子目标：手势比「3」时聚成 Love You ---------- */
+const textArr   = new Float32Array(count * 3);
+const textOnArr = new Float32Array(count);
+
+(function buildTextTargets(){
+  const W = 1000, H = 340;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#fff';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = 'italic 700 170px "Snell Roundhand","Segoe Script","Brush Script MT","Songti SC",Georgia,serif';
+  g.fillText('Love You', W / 2, H / 2 + 8);
+
+  // 采样文字像素，得到粒子落点
+  const data = g.getImageData(0, 0, W, H).data;
+  const pts = [];
+  for (let y = 0; y < H; y += 2){
+    for (let x = 0; x < W; x += 2){
+      if (data[(y * W + x) * 4 + 3] > 128) pts.push([x, y]);
+    }
+  }
+  if (!pts.length) return;
+
+  const worldW = 8.6;                       // 文字在世界里的宽度
+  const scale  = worldW / W;
+  const cy     = 0.9;                       // 文字中心高度
+  const perPt  = Math.max(1, Math.min(4, Math.floor(count * 0.55 / pts.length)));
+  const limit  = Math.min(count, pts.length * perPt);
+
+  for (let i = 0; i < limit; i++){
+    const p = pts[Math.floor(i / perPt) % pts.length];
+    const back = (i % 10) >= 7;              // 约 3 成粒子放在背后，做厚度
+    const z    = back ? rnd(-0.40, -0.24) : rnd(-0.05, 0.05);
+    const inward = back ? 0.955 : 1.0;       // 背面略收缩，形成斜面
+    textArr[i*3]     = (p[0] - W / 2) * scale * inward + rnd(-0.02, 0.02);
+    textArr[i*3+1]   = (H / 2 - p[1]) * scale * inward + cy + rnd(-0.02, 0.02);
+    textArr[i*3+2]   = z;
+    textOnArr[i]     = 1;
+  }
+})();
+
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position',  new THREE.Float32BufferAttribute(posArr, 3));
+geo.setAttribute('aScatter',  new THREE.Float32BufferAttribute(scatterArr, 3));
+geo.setAttribute('aText',     new THREE.Float32BufferAttribute(textArr, 3));
+geo.setAttribute('aTextOn',   new THREE.Float32BufferAttribute(textOnArr, 1));
+geo.setAttribute('aColor',    new THREE.Float32BufferAttribute(colArr, 3));
+geo.setAttribute('aSize',     new THREE.Float32BufferAttribute(sizeArr, 1));
+geo.setAttribute('aDelay',    new THREE.Float32BufferAttribute(delayArr, 1));
+geo.setAttribute('aTwinkle',  new THREE.Float32BufferAttribute(twinkleArr, 1));
+geo.setAttribute('aRole',     new THREE.Float32BufferAttribute(roleArr, 1));
+
+const uniforms = {
+  uSpread:  { value: 0 },
+  uTime:    { value: 0 },
+  uText:    { value: 0 },
+  uPixel:   { value: renderer.getPixelRatio() },
+  uDpr:     { value: innerHeight * 0.5 },
+  uHue:     { value: 0 },      // 换色：色相旋转（弧度）
+  uSat:     { value: 1 },      // 换色：饱和度
+  uGain:    { value: 1 }       // 换色：亮度
+};
+
+const mat = new THREE.ShaderMaterial({
+  uniforms,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  vertexShader: /* glsl */`
+    attribute vec3  aScatter;
+    attribute vec3  aText;
+    attribute float aTextOn;
+    attribute vec3  aColor;
+    attribute float aSize;
+    attribute float aDelay;
+    attribute float aTwinkle;
+    attribute float aRole;
+
+    uniform float uSpread;
+    uniform float uTime;
+    uniform float uText;
+    uniform float uPixel;
+    uniform float uDpr;
+    uniform float uHue;
+    uniform float uSat;
+    uniform float uGain;
+
+    varying vec3  vColor;
+    varying float vAlpha;
+
+    // 绕灰度轴转色相：不改变亮度观感，只换色调
+    vec3 hueRotate(vec3 c, float ang){
+      const vec3 k = vec3(0.57735027);
+      float ca = cos(ang), sa = sin(ang);
+      return c * ca + cross(k, c) * sa + k * dot(k, c) * (1.0 - ca);
+    }
+
+    void main(){
+      // 每颗粒子按 delay 错峰散开，形成从树顶向下蔓延的波（拉长延迟，波更明显）
+      float t = clamp((uSpread - aDelay * 0.55) / 0.45, 0.0, 1.0);
+      t = pow(t, 1.35);
+      t = t * t * (3.0 - 2.0 * t);
+
+      vec3 p = mix(position, aScatter, t);
+
+      // 散开时加入缓慢的漂浮旋转
+      float drift = t * (0.6 + aDelay);
+      float ang = uTime * 0.06 * drift;
+      float ca = cos(ang), sa = sin(ang);
+      p.xz = mat2(ca, -sa, sa, ca) * p.xz;
+      p.y += sin(uTime * 0.7 + aDelay * 6.28) * 0.22 * t;
+
+      // 树身轻微呼吸
+      p.xz *= 1.0 + sin(uTime * 0.8 + position.y * 0.5) * 0.006 * (1.0 - t);
+
+      // 文字：按每颗粒子的延迟错峰聚成 Love You
+      float tt = clamp((uText - aDelay * 0.28) / 0.72, 0.0, 1.0);
+      tt = tt * tt * (3.0 - 2.0 * tt) * aTextOn;
+      p = mix(p, aText, tt);
+      // 成字后轻微呼吸，避免死板
+      p += vec3(0.0, sin(uTime * 1.6 + aDelay * 12.0) * 0.012, 0.0) * tt;
+
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+
+      float tw = 1.0;
+      if (aTwinkle > 0.5){
+        tw = 0.55 + 0.45 * sin(uTime * 2.4 + aDelay * 22.0);
+      }
+      // 立体：aText.z 越大表示越靠前（正面 ~0，背面 ~-0.3）
+      float depthK = clamp(aText.z / 0.30 * 0.5 + 0.5, 0.0, 1.0);
+      float textOn = uText * aTextOn;
+
+      gl_PointSize = aSize * uPixel * (26.0 / -mv.z) * (0.9 + 0.35 * tw)
+                   * (1.0 + textOn * (0.10 + 0.26 * depthK));
+
+      // 成字时：参与的粒子转成粉色，背面那层压暗形成厚度
+      vec3 textCol = mix(vec3(1.00, 0.42, 0.48), vec3(1.00, 0.74, 0.34), fract(aDelay * 4.7));
+
+      // 换色：只作用于树身/灯串/树顶星，树干保持原色
+      vec3 baseCol = aColor;
+      if (aRole > 0.5){
+        baseCol = hueRotate(baseCol, uHue);
+        float lum = dot(baseCol, vec3(0.299, 0.587, 0.114));
+        baseCol = mix(vec3(lum), baseCol, uSat) * uGain;
+      }
+
+      vColor = mix(baseCol, textCol, textOn);
+      vColor *= mix(1.0, mix(0.34, 1.10, depthK), textOn);
+      vColor *= (1.0 - 0.35 * textOn);
+      vAlpha = (0.5 + 0.5 * tw) * (0.8 - 0.3 * t);
+      vAlpha *= (1.0 - uText * (1.0 - aTextOn));
+      vAlpha *= (1.0 + textOn * 0.08);
+      vAlpha *= mix(1.0, mix(0.72, 1.0, depthK), textOn);
+    }
+  `,
+  fragmentShader: /* glsl */`
+    varying vec3  vColor;
+    varying float vAlpha;
+    void main(){
+      vec2 uv = gl_PointCoord - 0.5;
+      float d = length(uv);
+      if (d > 0.5) discard;
+      float a = smoothstep(0.5, 0.02, d);
+      a = pow(a, 1.6);
+      gl_FragColor = vec4(vColor * (0.75 + a * 0.5), a * vAlpha);
+    }
+  `
+});
+
+const tree = new THREE.Points(geo, mat);
+world.add(tree);
+
+/* ---------- 星芒光晕 ---------- */
+const glowMat = new THREE.SpriteMaterial({
+  map: DOT, color: 0xffd98a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+});
+const glow = new THREE.Sprite(glowMat);
+glow.position.set(0, STAR_Y, 0);
+glow.scale.setScalar(3.6);
+world.add(glow);
+
+/* ---------- 挂照片：极小照片挂在树上，「L」手势调出 ---------- */
+const photos = [];              // {spr, home, homeScale, k}
+const MAX_PHOTOS = 9;
+let photoOpen = false;
+const photoBtn  = document.getElementById('btnPhoto');
+const addPhotoBtn = document.getElementById('btnAddPhoto');
+const photoFile = document.getElementById('filePhoto');
+let photoMode = 'replace';      // replace = 换照片，append = 追加
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+const PHOTO_H_MINI = 0.36;      // 挂在树上时的高度（很小）
+const PHOTO_H_OUT  = 2.80;      // 单张放大时的高度
+let photoIndex = 0;             // 当前正在看第几张
+
+function nextPhoto(){
+  if (!photos.length) return;
+  photoIndex = (photoIndex + 1) % photos.length;
+}
+
+function photoHome(){
+  const y01  = rnd(0.16, 0.92);
+  const maxR = TREE_R * Math.pow(1 - y01, 0.86) * 1.05;
+  const a    = Math.random() * Math.PI * 2;
+  return new THREE.Vector3(Math.cos(a) * maxR, BASE_Y + y01 * TREE_H, Math.sin(a) * maxR);
+}
+
+function addPhoto(file){
+  if (photos.length >= MAX_PHOTOS) return;
+  loadPhoto(URL.createObjectURL(file), true);
+}
+function addPhotoFromSrc(src){
+  if (photos.length >= MAX_PHOTOS) return;
+  loadPhoto(src, false);
+}
+
+function loadPhoto(src, revoke){
+  const img = new Image();
+  // 先占位记录，尺寸和照片数立刻生效，贴图加载完成后再补 sprite
+  const rec = { spr: null, home: photoHome(), k: 0, aspect: 1, raw: null };
+  photos.push(rec);
+  img.onload = () => {
+    // 画成带圆角和细边框的小相框，挂在树上更像挂饰
+    const longSide = 320;
+    const aspect = (img.width || 1) / (img.height || 1);
+    const W = aspect >= 1 ? longSide : Math.round(longSide * aspect);
+    const H = aspect >= 1 ? Math.round(longSide / aspect) : longSide;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    const r = Math.min(W, H) * 0.08;
+    const pad = Math.max(3, Math.round(Math.min(W, H) * 0.035));
+    const roundRect = (x, y, w, h, rr) => {
+      g.beginPath();
+      g.moveTo(x + rr, y);
+      g.arcTo(x + w, y, x + w, y + h, rr);
+      g.arcTo(x + w, y + h, x, y + h, rr);
+      g.arcTo(x, y + h, x, y, rr);
+      g.arcTo(x, y, x + w, y, rr);
+      g.closePath();
+    };
+    g.save();
+    roundRect(0, 0, W, H, r);
+    g.clip();
+    g.drawImage(img, 0, 0, W, H);
+    roundRect(pad, pad, W - pad * 2, H - pad * 2, r * 0.7);
+    g.lineWidth = pad;
+    g.strokeStyle = 'rgba(255,246,232,.92)';
+    g.stroke();
+    g.restore();
+
+    // 另存一份不带相框的小图，「保存」时写进新页面用
+    try {
+      const rw = aspect >= 1 ? 480 : Math.round(480 * aspect);
+      const rh = aspect >= 1 ? Math.round(480 / aspect) : 480;
+      const rc = document.createElement('canvas');
+      rc.width = rw; rc.height = rh;
+      rc.getContext('2d').drawImage(img, 0, 0, rw, rh);
+      rec.raw = rc.toDataURL('image/jpeg', 0.82);
+    } catch(_){}
+
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    const spr = new THREE.Sprite(mat);
+    spr.scale.set(PHOTO_H_MINI * aspect, PHOTO_H_MINI, 1);
+    spr.position.copy(rec.home);
+    spr.renderOrder = 3;
+    world.add(spr);
+
+    rec.spr = spr;
+    rec.aspect = aspect;
+    if (revoke) URL.revokeObjectURL(src);
+  };
+  img.onerror = () => {
+    const i = photos.indexOf(rec);
+    if (i >= 0) photos.splice(i, 1);
+    if (revoke) URL.revokeObjectURL(src);
+    toast('有一张照片读不出来，换一张试试', 3000);
+  };
+  img.src = src;
+}
+
+function clearPhotos(){
+  for (const ph of photos){
+    if (!ph.spr) continue;
+    world.remove(ph.spr);
+    if (ph.spr.material.map) ph.spr.material.map.dispose();
+    ph.spr.material.dispose();
+  }
+  photos.length = 0;
+  photoIndex = 0;
+}
+
+function refreshPhotoBtn(){
+  photoBtn.textContent = photos.length ? '换照片' : '挂照片';
+  addPhotoBtn.style.display = photos.length ? '' : 'none';
+}
+
+photoBtn.addEventListener('click', () => { photoMode = 'replace'; photoFile.click(); });
+addPhotoBtn.addEventListener('click', () => { photoMode = 'append'; photoFile.click(); });
+photoFile.addEventListener('change', () => {
+  const picked = Array.from(photoFile.files || []);
+  photoFile.value = '';
+  if (!picked.length) return;
+
+  const replacing = photos.length > 0 && photoMode !== 'append';
+  if (replacing) clearPhotos();                 // 换照片：先把旧的摘下来
+
+  const room = MAX_PHOTOS - photos.length;
+  const files = picked.slice(0, room);
+  files.forEach(addPhoto);
+  photoIndex = Math.min(photoIndex, Math.max(0, photos.length - 1));
+  refreshPhotoBtn();
+
+  if (!files.length){
+    toast('最多挂 9 张照片', 3000);
+  } else if (replacing){
+    toast(`已换成 ${files.length} 张新照片<br><small>比「L」看照片，食指弯一下换下一张；点「＋」继续加</small>`, 4000);
+  } else {
+    toast(`已挂上 ${photos.length} 张照片<br><small>比「L」看照片，食指弯一下换下一张</small>`, 4000);
+  }
+});
+
+// 每帧把照片从树面 / 镜头前两种位置之间过渡（一次只出现一张）
+const _pv = new THREE.Vector3();
+const pcapEl = document.getElementById('pcap');
+let capText = '';
+function updateCaption(){
+  if (photoOpen && photos.length){
+    const t = `${photoIndex + 1} / ${photos.length}<em>食指弯一下换下一张</em>`;
+    if (t !== capText){ pcapEl.innerHTML = t; capText = t; }
+    pcapEl.classList.add('show');
+  } else if (capText !== ''){
+    pcapEl.classList.remove('show');
+    capText = '';
+  }
+}
+
+function updatePhotos(dt, rotAngle, spreadAmt, textAmt){
+  const single = new THREE.Vector3(0, 1.25, 5.2);   // 单张放大时固定在镜头中间
+  for (let i = 0; i < photos.length; i++){
+    const ph = photos[i];
+    if (!ph.spr) continue;                          // 贴图还没加载完
+    const want = (photoOpen && i === photoIndex) ? 1 : 0;
+    ph.k += (want - ph.k) * Math.min(1, dt * 5);
+
+    // 世界坐标：树上位置会跟着树一起转，放大时固定在镜头前
+    _pv.copy(ph.home).applyAxisAngle(Y_AXIS, rotAngle);
+    _pv.lerp(single, ph.k);
+    _pv.applyAxisAngle(Y_AXIS, -rotAngle);          // 转回 world 局部坐标
+    ph.spr.position.copy(_pv);
+
+    const sc = PHOTO_H_MINI + (PHOTO_H_OUT - PHOTO_H_MINI) * ph.k;
+    ph.spr.scale.set(sc * ph.aspect, sc, 1);
+
+    // 树散开 / 成字时藏起来，避免照片悬在半空
+    const op = Math.max(ph.k, 1 - spreadAmt) * (1 - textAmt);
+    ph.spr.material.opacity = op;
+    ph.spr.visible = op > 0.02;
+    ph.spr.material.depthTest = ph.k < 0.4;
+  }
+}
+
+/* ---------- 背景星尘 ---------- */
+const bgCount = 900;
+const bgPos = new Float32Array(bgCount*3);
+for (let i = 0; i < bgCount; i++){
+  const a = Math.random()*Math.PI*2, b = Math.acos(rnd(-1,1)), R = rnd(24, 60);
+  bgPos[i*3]   = Math.sin(b)*Math.cos(a)*R;
+  bgPos[i*3+1] = Math.cos(b)*R*0.7;
+  bgPos[i*3+2] = Math.sin(b)*Math.sin(a)*R;
+}
+const bgGeo = new THREE.BufferGeometry();
+bgGeo.setAttribute('position', new THREE.BufferAttribute(bgPos, 3));
+const bgStars = new THREE.Points(bgGeo, new THREE.PointsMaterial({
+  size: 0.5, map: DOT, transparent: true, opacity: 0.55,
+  blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, color: 0xbcd2ff
+}));
+scene.add(bgStars);
+
+/* ---------- 飘雪 ---------- */
+const SNOW = 700;
+const snowPos = new Float32Array(SNOW*3);
+const snowVel = [];
+for (let i = 0; i < SNOW; i++){
+  snowPos[i*3]   = rnd(-18, 18);
+  snowPos[i*3+1] = rnd(-6, 14);
+  snowPos[i*3+2] = rnd(-12, 12);
+  snowVel.push({ y: rnd(0.6, 1.9), x: rnd(-0.25, 0.25), phase: Math.random()*6.28 });
+}
+const snowGeo = new THREE.BufferGeometry();
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({
+  size: 0.26, map: DOT, transparent: true, opacity: 0.85,
+  blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, color: 0xffffff
+}));
+scene.add(snow);
+
+/* ---------- 烟花 ---------- */
+const fireworks = [];
+function spawnFirework(x, y, z){
+  const N = 120;
+  const pos = new Float32Array(N*3);
+  const col = new Float32Array(N*3);
+  const vel = [];
+  const hue = Math.random();
+  const base = new THREE.Color().setHSL(hue, 0.85, 0.62);
+  for (let i = 0; i < N; i++){
+    pos[i*3] = x; pos[i*3+1] = y; pos[i*3+2] = z;
+    const a = Math.random()*Math.PI*2, b = Math.acos(rnd(-1,1)), s = rnd(0.9, 3.4);
+    vel.push(new THREE.Vector3(Math.sin(b)*Math.cos(a)*s, Math.cos(b)*s, Math.sin(b)*Math.sin(a)*s));
+    const c = base.clone().lerp(new THREE.Color('#ffffff'), Math.random()*0.55);
+    col[i*3] = c.r; col[i*3+1] = c.g; col[i*3+2] = c.b;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color',    new THREE.BufferAttribute(col, 3));
+  const m = new THREE.PointsMaterial({
+    size: 0.34, map: DOT, vertexColors: true, transparent: true, opacity: 1,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const pts = new THREE.Points(g, m);
+  scene.add(pts);
+  fireworks.push({ pts, vel, life: 0, max: 1.5 });
+}
+
+/* ---------- 交互状态 ---------- */
+let spreadTarget = 0;
+let spread = 0;
+let rotY = 0, rotTarget = 0;
+let spinVel = 0;                    // 「1」手势的惯性角速度（rad/s），衰减到 0 即停
+let spinHold = 0;                   // 停下后短暂冻结自动慢转，确保真的「停住」
+let dragging = false, lastX = 0, lastY = 0, velX = 0;
+let camDist = 16.2, camTarget = 16.2;
+let handActive = false, lastHandAt = 0;
+
+/* ---------- 「3」手势演出：炸开 → 聚成 Love You → 收回树 ---------- */
+const textShow = { t: -1, lastEnd: -99999 };
+const TEXT_TL = { burst: 0.55, form: 1.5, hold: 3.2, back: 1.7 };
+
+function startTextShow(){
+  if (textShow.t >= 0) return;
+  textShow.t = 0;
+  spreadTarget = 1;                    // 第一步：星光炸开
+  spinVel = 0;                         // 成字时停下旋转
+  toastEl.classList.remove('show');    // 别挡住文字
+}
+
+canvas.addEventListener('pointerdown', e => {
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (dragging){
+    const dx = e.clientX - lastX;
+    velX = dx * 0.006;
+    rotTarget += velX;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  }
+});
+canvas.addEventListener('pointerup', e => {
+  dragging = false;
+  try { canvas.releasePointerCapture(e.pointerId); } catch(_){}
+});
+canvas.addEventListener('click', e => {
+  if (Math.abs(velX) > 0.02) return;
+  const nx = (e.clientX / innerWidth) * 2 - 1;
+  const ny = -(e.clientY / innerHeight) * 2 + 1;
+  const v = new THREE.Vector3(nx, ny, 0.5).unproject(camera);
+  const dir = v.sub(camera.position).normalize();
+  const p = camera.position.clone().add(dir.multiplyScalar(18));
+  spawnFirework(p.x, p.y, p.z);
+});
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  camTarget = THREE.MathUtils.clamp(camTarget + e.deltaY * 0.012, 10, 32);
+}, { passive:false });
+
+// 无摄像头时也可用键盘模拟散开/聚合（空格切换）、按 3 预览 Love You
+addEventListener('keydown', e => {
+  if (e.code === 'Space'){
+    e.preventDefault();
+    spreadTarget = spreadTarget > 0.5 ? 0 : 1;
+  }
+  if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3'){
+    startTextShow();
+  }
+  if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1'){
+    // 键盘 1：等价于「1」手势的快速起转，方便没摄像头时演示
+    spreadTarget = 0;
+    spinVel = 24;
+  }
+  if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2'){
+    // 键盘 2：等价于「L」手势，切换照片调出/收回
+    photoOpen = !photoOpen;
+  }
+  if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4' || e.code === 'ArrowRight'){
+    // 键盘 4 / →：等价于弯一下食指，换下一张
+    nextPhoto();
+  }
+});
+window.__gestureSim = v => { spreadTarget = THREE.MathUtils.clamp(v, 0, 1); };
+window.__spinSim = v => { spinVel = v; };   // 调试：模拟「1」手势的起转速度
+
+/* ---------- 手势识别 ---------- */
+const videoEl = document.getElementById('video');
+const landCv  = document.getElementById('land');
+const landCtx = landCv.getContext('2d');
+const camBox  = document.getElementById('cam');
+const btnCam  = document.getElementById('btnCam');
+const hintEl  = document.getElementById('hint');
+const toastEl = document.getElementById('toast');
+
+function toast(html, ms = 3600){
+  toastEl.innerHTML = html;
+  toastEl.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+
+let landmarker = null, camStream = null, detecting = false, modelBytes = null;
+const camStat = document.getElementById('camStat');
+function setCamStat(text){ if (camStat) camStat.textContent = text || ''; }
+
+/* ---------- 依赖源：国内 npm 镜像优先，本站 / GitHub 加速镜像兜底 ---------- */
+const MP_CDN = 'https://registry.npmmirror.com/@mediapipe/tasks-vision/0.10.14/files';
+
+/* 「本站目录」：普通网址就是当前目录；从本地文件 / blob 打开的专属页面，
+   用保存时记下的来源站，否则相对路径会解析失败，手势就永远起不来 */
+const LOCAL_BASE = (() => {
+  const h = location.href;
+  if (/^https?:/i.test(h)) return h.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
+  const b = (window.__MY_CONF && window.__MY_CONF.base) || '';
+  if (/^https?:/i.test(b)) return b.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
+  return 'https://wyx520www.github.io/christmas-tree-v17.6/';
+})();
+
+const BUNDLE_URLS = [
+  MP_CDN + '/vision_bundle.mjs',
+  LOCAL_BASE + 'vision_bundle.mjs'
+];
+window.__LOCAL_BASE = LOCAL_BASE;    // 调试用：看这份页面去哪里取依赖
+document.documentElement.dataset.localBase = LOCAL_BASE;
+
+/* MediaPipe 会拼成 `${base}/vision_wasm_internal.js`，所以这里不带结尾斜杠 */
+const WASM_BASES = [
+  MP_CDN + '/wasm',
+  LOCAL_BASE.replace(/\/+$/, '')
+];
+
+/* 模型 7.5MB，本站优先，其次国内可达的 GitHub 加速镜像（均带 CORS） */
+const MODEL_BASES = [
+  LOCAL_BASE,
+  'https://ghproxy.net/https://raw.githubusercontent.com/WYX520WWW/christmas-tree-v17.6/main/',
+  'https://gh-proxy.com/https://raw.githubusercontent.com/WYX520WWW/christmas-tree-v17.6/main/',
+  'https://ghfast.top/https://raw.githubusercontent.com/WYX520WWW/christmas-tree-v17.6/main/'
+];
+
+/* 浏览器是否支持 WebAssembly SIMD（决定取哪个 wasm） */
+const simdOK = (() => {
+  try {
+    return WebAssembly.validate(new Uint8Array([
+      0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11
+    ]));
+  } catch(_){ return false; }
+})();
+
+let dlParts = {}, dlAt = 0;
+function noteProgress(key, got, total){
+  dlParts[key] = { got, total };
+  const now = performance.now();
+  if (now - dlAt < 200) return;
+  dlAt = now;
+  let g = 0, t = 0;
+  for (const k in dlParts){
+    g += dlParts[k].got;
+    t += Math.max(dlParts[k].total, dlParts[k].got);   // 到手的部分一定算进分母，避免出现超过 100%
+  }
+  const line = t
+    ? '下载中 ' + Math.min(100, Math.round(g / t * 100)) + '% · ' + (g / 1048576).toFixed(1) + 'MB'
+    : '下载中 ' + (g / 1048576).toFixed(1) + 'MB';
+  setCamStat(line);
+  if (toastEl.classList.contains('show')){
+    toastEl.innerHTML = '正在准备手势模型…<br><small>' + line + '，第一次会慢一点，之后就快了</small>';
+  }
+}
+
+/* 带进度、15 秒无数据自动放弃（好换下一个源） */
+async function fetchWithProgress(url, key, hintMB){
+  const ctrl = new AbortController();
+  let lastBeat = performance.now(), got = 0;
+  const watchdog = setInterval(() => {
+    if (performance.now() - lastBeat > 15000) ctrl.abort();
+  }, 1000);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = Number(res.headers.get('content-length')) || Math.round((hintMB || 0) * 1048576);
+    noteProgress(key, 0, total);
+    if (!res.body || !res.body.getReader){
+      const ab = await res.arrayBuffer();
+      got = ab.byteLength;
+      noteProgress(key, got, total || got);
+      return new Uint8Array(ab);
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    for(;;){
+      const r = await reader.read();
+      if (r.done) break;
+      chunks.push(r.value);
+      got += r.value.byteLength;
+      lastBeat = performance.now();
+      noteProgress(key, got, total);
+    }
+    const out = new Uint8Array(got);
+    let off = 0;
+    for (const c of chunks){ out.set(c, off); off += c.byteLength; }
+    return out;
+  } finally {
+    clearInterval(watchdog);
+  }
+}
+
+/* 模型下载成功后存进 Cache Storage：第二次打开直接用，不再等 7.5MB */
+const MODEL_CACHE = 'tree-hand-model-v1';
+async function readModelCache(){
+  try {
+    if (!('caches' in window)) return null;
+    const c = await caches.open(MODEL_CACHE);
+    const r = await c.match('./hand_landmarker.task');
+    if (!r) return null;
+    const buf = new Uint8Array(await r.arrayBuffer());
+    return buf.byteLength > 1000000 ? buf : null;
+  } catch(_){ return null; }
+}
+async function writeModelCache(buf){
+  try {
+    if (!('caches' in window)) return;
+    const c = await caches.open(MODEL_CACHE);
+    await c.put('./hand_landmarker.task', new Response(buf, {
+      headers: { 'content-type': 'application/octet-stream' }
+    }));
+  } catch(_){}
+}
+
+/* 依次试各个源，谁先成功用谁；返回数据和实际命中的源（用于后面让 MediaPipe 也从同一个源取 wasm） */
+async function fetchBytes(name, key, hintMB, bases){
+  const list = bases || MODEL_BASES;
+  let lastErr = null;
+  for (const raw of list){
+    const base = raw.replace(/\/+$/, '');
+    const url = base ? base + '/' + name : './' + name;
+    try {
+      const buf = await fetchWithProgress(url, key, hintMB);
+      return { buf, base: base || '.' };
+    } catch(e){ lastErr = e; }
+  }
+  throw lastErr || new Error('下载失败：' + name);
+}
+
+// 手机（尤其 iOS）GPU 委托常失败，失败时退回 CPU
+async function buildLandmarker(vision, fileset, delegate){
+  const baseOptions = modelBytes
+    ? { modelAssetBuffer: modelBytes.slice(), delegate }   // 每次给一份新副本，避免被上一次初始化吃掉
+    : { modelAssetPath: LOCAL_BASE + 'hand_landmarker.task', delegate };
+  return vision.HandLandmarker.createFromOptions(fileset, {
+    baseOptions,
+    runningMode: 'VIDEO',
+    numHands: 1,
+    minHandDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.45
+  });
+}
+
+async function enableGesture(){
+  btnCam.disabled = true;
+  btnCam.textContent = '加载中…';
+  setCamStat('模型加载中…');
+
+  const ua = navigator.userAgent || '';
+  const inWx = /MicroMessenger|WeChat/i.test(ua);
+  const localPage = !/^https?:/i.test(location.href);   // blob: / file: 打开的专属页面
+
+  // 本地页面（blob:）拿不到摄像头时，自动在同一个标签页换成同源的这一棵树，
+  // 不弹链接、不改网站内容，只是让摄像头有个真正的站点可以授权
+  const canMigrate = () => {
+    if (!/^blob:https?:/i.test(location.href)) return false;
+    try {
+      if (sessionStorage.getItem('mine-migrated')) return false;
+      return !!localStorage.getItem('tree-myconf');
+    } catch(_){ return false; }
+  };
+  const migrateNow = () => {
+    try { sessionStorage.setItem('mine-migrated', '1'); } catch(_){}
+    toast('这个浏览器不给本地页面用摄像头，正在换成本机同一个网址打开…<br><small>树、配色、照片都不会变</small>', 2200);
+    setTimeout(() => { location.replace(LOCAL_BASE + '?mine=1'); }, 900);
+  };
+
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    btnCam.disabled = false;
+    btnCam.textContent = '开启手势';
+    setCamStat('');
+    if (canMigrate()){ migrateNow(); return; }
+    toast(localPage
+      ? '这个页面是本机文件打开的，手机不允许它用摄像头。<br><small>回到 wyx520www.github.io 这个网址里点「保存」，从新打开的页面开手势就可以了。</small>'
+      : '这个浏览器不允许网页调用摄像头。<br><small>请用系统自带的 Safari / Chrome 打开这个网址；如果在微信里，点右上角「···」→ 在浏览器打开。</small>', 12000);
+    return;
+  }
+  if (inWx){
+    toast('微信内置浏览器通常会拦住摄像头。<br><small>点右上角「···」→ 在浏览器打开，手势就能用了。</small>', 8000);
+  }
+
+  // 先开摄像头：立刻能看到自己，再去下模型，手机上才有“点到了”的反馈
+  const withTimeout = (p, ms, why) => Promise.race([
+    p,
+    new Promise((_, rej) => setTimeout(() => rej(new Error(why)), ms))
+  ]);
+
+  // 之前被拒过的站点，getUserMedia 不会再弹授权框，直接报个明确的错
+  try {
+    if (navigator.permissions && navigator.permissions.query){
+      const st = await withTimeout(navigator.permissions.query({ name: 'camera' }), 1500, 'timeout');
+      if (st && st.state === 'denied'){
+        btnCam.disabled = false;
+        btnCam.textContent = '开启手势';
+        setCamStat('');
+        if (canMigrate()){ migrateNow(); return; }
+        toast('这个网址的摄像头权限之前被拒绝了。<br><small>点地址栏左边的锁/盾牌图标 → 把「摄像头」改成「允许」→ 刷新页面再来。</small>', 12000);
+        return;
+      }
+    }
+  } catch(_){}
+
+  try {
+    let stream = null;
+    setCamStat('等待摄像头授权…');
+    try {
+      stream = await withTimeout(navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
+      }), 7000, '摄像头一直没有响应');
+    } catch (e0){
+      if (/一直没有响应/.test(String(e0 && e0.message || e0))) throw e0;
+      // 部分安卓机不支持 facingMode 约束，退一步再要一次
+      stream = await withTimeout(
+        navigator.mediaDevices.getUserMedia({ video: true, audio: false }),
+        7000, '摄像头一直没有响应'
+      );
+    }
+    camStream = stream;
+    videoEl.srcObject = camStream;
+    try { await videoEl.play(); } catch(_){}
+    camBox.classList.add('show');
+  } catch (camErr){
+    btnCam.disabled = false;
+    btnCam.textContent = '开启手势';
+    setCamStat('');
+    const msg = String(camErr && camErr.message || camErr);
+    const denied = /NotAllowed|Permission|denied/i.test(msg);
+    const noCam  = /NotFound|DevicesNotFound|no camera/i.test(msg);
+    const stuck  = /没有响应/.test(msg);
+    if (canMigrate()){ migrateNow(); return; }
+    toast(
+      (denied ? '摄像头权限被拒绝了。' : noCam ? '没找到摄像头。' : stuck ? '浏览器没有把摄像头交给网页。' : '摄像头打不开。') +
+      '<br><small>' + (stuck || denied
+        ? '① 手机设置 → 应用 → 找到你现在用的浏览器 → 权限 → 相机：改成「允许」<br>② 还不行就换 Chrome / Edge 打开这个网址'
+        : msg.slice(0, 100)) + '</small>' +
+      '<br><small>' + (localPage
+        ? '这个浏览器对本地页面更严格，建议直接用上面第 ① 步。'
+        : '换好后回到这个页面，再点「开启手势」就行。') + '</small>',
+      15000
+    );
+    hintEl.innerHTML = '拖动旋转 · 滚轮缩放 · 点击夜空放烟花';
+    return;
+  }
+
+  try {
+    let vision = null, impErr = null;
+    for (const u of BUNDLE_URLS){
+      try { vision = await import(u); break; } catch(e){ impErr = e; }
+    }
+    if (!vision) throw impErr || new Error('手势脚本加载失败');
+    const { FilesetResolver } = vision;
+
+    if (!landmarker){
+      setCamStat('准备模型…');
+      const wasmName = simdOK ? 'vision_wasm_internal.wasm' : 'vision_wasm_nosimd_internal.wasm';
+      const cached = await readModelCache();
+      // 模型（7.5MB）和 wasm（9MB）同时下，任一源先到先用；带进度
+      const both = await Promise.all([
+        cached ? Promise.resolve({ buf: cached, base: '.' })
+               : fetchBytes('hand_landmarker.task', '模型', 7.5, MODEL_BASES)
+                   .then(r => { writeModelCache(r.buf); return r; }),
+        fetchBytes(wasmName, 'wasm', 9.0, WASM_BASES).catch(() => null)
+      ]);
+      modelBytes = both[0].buf;
+      const wasmBase = both[1] ? both[1].base : '.';
+      setCamStat('初始化模型…');
+      const fileset = await FilesetResolver.forVisionTasks(wasmBase);
+      try {
+        landmarker = await buildLandmarker(vision, fileset, 'GPU');
+      } catch (e1){
+        setCamStat('GPU 不可用，换 CPU…');
+        landmarker = await buildLandmarker(vision, fileset, 'CPU');
+      }
+    }
+
+    landCv.width = 160; landCv.height = 120;
+    btnCam.textContent = '手势已开启';
+    btnCam.classList.add('on');
+    btnCam.disabled = false;
+    handActive = true;
+    lastHandAt = performance.now();
+    setCamStat('把手放进画面');
+    hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · <b>1</b> 快转 · <b>L</b> 看照片<span style="opacity:.7">(食指弯一下换一张)</span> · <b>3</b> Love You';
+    toastEl.classList.remove('show');
+    detectLoop();
+  } catch (err){
+    btnCam.disabled = false;
+    btnCam.textContent = '重新开启';
+    setCamStat('');
+    const msg = String(err && err.message || err);
+    const net = /HTTP|fetch|Failed|下载失败|abort/i.test(msg);
+    toast(
+      (net ? '手势模型没下载完（网络太慢或被拦了）。' : '手势模式启动失败。') +
+      '<br><small>' + msg.slice(0, 100) + '</small>' +
+      '<br><small>' + (net ? '换个网（比如切 5G/4G 或用 Wi-Fi）再点一次「重新开启」。' : '可以再点一次「重新开启」试试。') + '</small>',
+      10000
+    );
+    hintEl.innerHTML = '拖动旋转 · 滚轮缩放 · 点击夜空放烟花';
+  }
+}
+
+// 手势几何工具
+const D2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/* 每根手指是否伸直：比指尖到腕的距离 vs 近端指节到腕的距离 */
+function fingerFlags(lm){
+  const thumb = D2(lm[4], lm[17]) > D2(lm[2], lm[17]) * 1.30;
+  const flag = (tip, pip) => D2(lm[tip], lm[0]) > D2(lm[pip], lm[0]) * 1.22;
+  return {
+    thumb,
+    index:  flag(8, 6),
+    middle: flag(12, 10),
+    ring:   flag(16, 14),
+    pinky:  flag(20, 18)
+  };
+}
+
+/* 数有几根手指伸直 */
+function countFingers(lm){
+  const f = fingerFlags(lm);
+  return (f.thumb?1:0) + (f.index?1:0) + (f.middle?1:0) + (f.ring?1:0) + (f.pinky?1:0);
+}
+
+function detectLoop(){
+  if (!detecting && landmarker && videoEl.readyState >= 2){
+    detecting = true;
+    let threeFrames = 0;             // 连续 3 帧都是「3」才触发，防抖
+    let prevOne = false;             // 「1」旋转模式：只在刚比出 1 时给一次初速度
+    let lFrames = 0;                 // 「L」手势连续帧数（调出照片）
+    let curlFrames = 0;              // 食指弯曲累计帧数（换下一张）
+    let statAt = 0;
+    const tick = () => {
+      if (!handActive) { detecting = false; return; }
+      const now = performance.now();
+      let res = null;
+      try { res = landmarker.detectForVideo(videoEl, now); } catch(_){}
+      if (res && res.landmarks && res.landmarks.length){
+        const lm = res.landmarks[0];
+        lastHandAt = now;
+        if (now - statAt > 800){ statAt = now; setCamStat('已识别到手'); }
+
+        // 手掌尺度（归一化）：腕点 → 中指根
+        const scale = Math.max(D2(lm[0], lm[9]), 1e-3);
+
+        // 张手程度：五个指尖到腕的平均距离
+        const tips = [4, 8, 12, 16, 20];
+        let sum = 0;
+        for (const i of tips) sum += D2(lm[i], lm[0]);
+        const openness = sum / tips.length / scale;   // 握拳 ~1.0，张开 ~1.7
+
+        // 映射到 0..1 的散开度
+        const s = THREE.MathUtils.clamp((openness - 1.05) / 0.62, 0, 1);
+        const spreadByHand = s * s * (3 - 2 * s);
+
+        const fingers = countFingers(lm);
+        const ff = fingerFlags(lm);
+
+        // 「L」形（大拇指伸出，其余三指收拢）→ 调出照片；食指弯一下换下一张
+        const photoPose = ff.thumb && !ff.middle && !ff.ring && !ff.pinky;
+        lFrames = photoPose ? lFrames + 1 : Math.max(0, lFrames - 2);
+        if (lFrames >= 3) photoOpen = true;
+        else if (lFrames <= 0) photoOpen = false;
+
+        // 食指「弯一下」= 换下一张：弯曲累计到 3 帧算一次
+        if (photoPose && !ff.index){
+          curlFrames++;
+          if (curlFrames === 3) nextPhoto();
+        } else if (ff.index){
+          curlFrames = 0;
+        }
+
+        if (fingers === 1){
+          // 「1」旋转模式：树聚成形，刚比出时给一个很大的初速度，随后自行减速停下
+          spreadTarget = 0;
+          if (!prevOne) spinVel = 24.0;      // 峰值约 3.8 圈/秒
+          prevOne = true;
+        } else if (photoPose){
+          // 看照片时树保持完整，不要被散开
+          spreadTarget = 0;
+          prevOne = false;
+        } else {
+          prevOne = false;
+          spreadTarget = spreadByHand;
+          // 食指指尖 x 控制旋转（镜像后取反）
+          rotTarget += (0.5 - lm[8].x) * 0.05;
+        }
+
+        // 比「3」→ 触发一次 Love You
+        threeFrames = (fingers === 3) ? threeFrames + 1 : 0;
+        if (threeFrames >= 3 && textShow.t < 0 && now - textShow.lastEnd > 4000){
+          startTextShow();
+          threeFrames = 0;
+        }
+
+        // 画骨骼预览
+        drawLandmarks(lm, res.landmarks.length);
+      } else if (now - lastHandAt > 1200){
+        // 手离开画面：缓慢收回成树，照片也收回树上
+        spreadTarget *= 0.94;
+        threeFrames = 0;
+        lFrames = 0;
+        photoOpen = false;
+        drawLandmarks(null, 0);
+        if (now - statAt > 800){ statAt = now; setCamStat('没检测到手'); }
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+}
+
+const HAND_EDGES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+                    [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+function drawLandmarks(lm){
+  landCtx.clearRect(0, 0, landCv.width, landCv.height);
+  if (!lm) return;
+  landCtx.strokeStyle = 'rgba(255,214,140,.85)';
+  landCtx.lineWidth = 1.6;
+  for (const [a, b] of HAND_EDGES){
+    landCtx.beginPath();
+    landCtx.moveTo(lm[a].x*landCv.width, lm[a].y*landCv.height);
+    landCtx.lineTo(lm[b].x*landCv.width, lm[b].y*landCv.height);
+    landCtx.stroke();
+  }
+  landCtx.fillStyle = 'rgba(150,230,255,.95)';
+  for (const p of lm){
+    landCtx.beginPath();
+    landCtx.arc(p.x*landCv.width, p.y*landCv.height, 1.7, 0, Math.PI*2);
+    landCtx.fill();
+  }
+}
+
+btnCam.addEventListener('click', () => {
+  if (handActive){
+    handActive = false;
+    if (camStream) camStream.getTracks().forEach(t => t.stop());
+    camStream = null;
+    camBox.classList.remove('show');
+    btnCam.classList.remove('on');
+    btnCam.textContent = '开启手势';
+    spreadTarget = 0;
+    hintEl.innerHTML = '拖动旋转 · 滚轮缩放 · 点击夜空放烟花';
+    return;
+  }
+  enableGesture();
+});
+
+/* ---------- 音乐：WebAudio 合成《铃儿响叮当》 ---------- */
+let audioCtx = null, musicOn = false, musicTimer = null;
+const btnMusic = document.getElementById('btnMusic');
+
+const MELODY = [
+  ['E4',1],['E4',1],['E4',2], ['E4',1],['E4',1],['E4',2],
+  ['E4',1],['G4',1],['C4',1.5],['D4',0.5],['E4',4],
+  ['F4',1],['F4',1],['F4',1.5],['F4',0.5], ['F4',1],['E4',1],['E4',1],['E4',0.5],['E4',0.5],
+  ['E4',1],['D4',1],['D4',1],['E4',1], ['D4',2],['G4',2]
+];
+const NOTE_HZ = {'C4':261.63,'D4':293.66,'E4':329.63,'F4':349.23,'G4':392.00,'A4':440.00,'B4':493.88,'C5':523.25,'G3':196.00,'C3':130.81};
+
+function playJingle(){
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const beat = 0.42;
+  let t = audioCtx.currentTime + 0.1;
+  for (const [note, len] of MELODY){
+    const f = NOTE_HZ[note] || 330;
+    const dur = len * beat;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = f;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.92);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t); osc.stop(t + dur);
+    // 低八度伴奏
+    const bass = audioCtx.createOscillator();
+    const bg = audioCtx.createGain();
+    bass.type = 'sine';
+    bass.frequency.value = f / 2;
+    bg.gain.setValueAtTime(0.0001, t);
+    bg.gain.exponentialRampToValueAtTime(0.07, t + 0.03);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.9);
+    bass.connect(bg).connect(audioCtx.destination);
+    bass.start(t); bass.stop(t + dur);
+    t += dur;
+  }
+  return t;
+}
+
+/* ---------- 本地音乐：选择自己设备上的音频，仅本地播放 ---------- */
+const btnPick = document.getElementById('btnPick');
+const fileAudio = document.getElementById('fileAudio');
+let localAudio = null, localUrl = null;
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+btnPick.addEventListener('click', () => fileAudio.click());
+
+fileAudio.addEventListener('change', () => {
+  const f = fileAudio.files && fileAudio.files[0];
+  if (!f) return;
+
+  // 停掉内置合成音乐
+  if (musicOn){
+    musicOn = false;
+    clearTimeout(musicTimer);
+    if (audioCtx) audioCtx.suspend();
+  }
+  btnMusic.classList.remove('on');
+  if (localAudio){ localAudio.pause(); }
+  if (localUrl) URL.revokeObjectURL(localUrl);
+
+  localUrl = URL.createObjectURL(f);
+  localAudio = new Audio(localUrl);
+  localAudio.loop = true;
+
+  const name = f.name.replace(/\.[^.]+$/, '');
+  btnPick.classList.add('on');
+  btnPick.textContent = name.length > 7 ? name.slice(0, 7) + '…' : name;
+  btnMusic.textContent = '播放';
+  toast('已选好本地音乐：<b>' + esc(name) + '</b><br><small>只在这台设备播放，不会上传到 GitHub。点「播放」开始。</small>', 5200);
+});
+
+btnMusic.addEventListener('click', () => {
+  // 有本地音频时，按钮控制本地音频
+  if (localAudio){
+    if (localAudio.paused){
+      localAudio.play();
+      btnMusic.classList.add('on');
+      btnMusic.textContent = '暂停';
+    } else {
+      localAudio.pause();
+      btnMusic.classList.remove('on');
+      btnMusic.textContent = '播放';
+    }
+    return;
+  }
+  // 否则用内置的合成《铃儿响叮当》（公有领域）
+  musicOn = !musicOn;
+  btnMusic.classList.toggle('on', musicOn);
+  if (musicOn){
+    const end = playJingle();
+    const loop = () => {
+      if (!musicOn) return;
+      playJingle();
+      musicTimer = setTimeout(loop, (end - audioCtx.currentTime) * 1000 + 400);
+    };
+    musicTimer = setTimeout(loop, (end - audioCtx.currentTime) * 1000 + 400);
+  } else {
+    clearTimeout(musicTimer);
+    if (audioCtx) audioCtx.suspend();
+  }
+});
+
+// 手势"散开/聚拢"的响应速度：数值越大越快（原来 4.5，现在放慢到 0.75，整段约 3 秒）
+const SPREAD_SPEED = 0.75;
+
+/* ---------- 隐藏模式：界面全藏起来，只剩树 ---------- */
+const STEALTH_KEY = 'tree-stealth';
+let stealthOn = false;
+let tapTimes = [];   // 隐藏时用来数“3 秒内点 3 下”
+
+function setStealth(on, silent){
+  stealthOn = on;
+  document.body.classList.toggle('stealth', on);
+  tapTimes = [];
+  try { localStorage.setItem(STEALTH_KEY, on ? '1' : '0'); } catch(_){}
+  if (silent) return;
+  if (!on){
+    toast('界面已恢复。<br><small>想再隐藏：点右下角「隐藏」</small>', 2600);
+  }
+}
+
+function toggleStealth(){
+  if (!stealthOn){
+    // 先把“怎么退出”講清楚，再淡出（提示本身也会被隐藏）
+    toast('已隐藏所有按钮。<br><small>恢复方法：<b>3 秒内在屏幕上任意点 3 下</b><br>（电脑上也可以按 H 键）</small>', 3200);
+    setTimeout(() => setStealth(true, true), 2800);
+  } else {
+    setStealth(false, false);
+  }
+}
+
+// 隐藏状态下：3 秒内任意点屏幕 3 下 → 恢复界面
+document.addEventListener('click', () => {
+  if (!stealthOn) return;               // 只在隐藏时生效，平时点烟花不会误触
+  const now = performance.now();
+  tapTimes = tapTimes.filter(t => now - t < 3000);
+  tapTimes.push(now);
+  if (tapTimes.length >= 3){ tapTimes = []; setStealth(false, false); }
+}, true);
+
+// 「隐藏」按钮：直接进隐藏模式
+document.getElementById('btnHide').addEventListener('click', toggleStealth);
+
+// 键盘 H 也能切换（无摄像头/电脑上调试方便）
+addEventListener('keydown', e => {
+  if (e.key === 'h' || e.key === 'H') toggleStealth();
+});
+
+// 记住上次状态：开机直接处于隐藏模式，看不到任何按钮
+(function restoreStealth(){
+  let on = false;
+  try { on = localStorage.getItem(STEALTH_KEY) === '1'; } catch(_){}
+  if (on) setStealth(true, true);
+})();
+
+/* ---------- 换色：几套预设配色，点「换颜色」循环切换 ---------- */
+const PALETTES = [
+  { name: '经典绿',   hue:  0.000, sat: 1.00, gain: 1.00, glow: '#ffd98a' },
+  { name: '冰蓝',     hue:  0.150, sat: 1.05, gain: 1.06, glow: '#bfe9ff' },
+  { name: '玫瑰金',   hue:  0.520, sat: 0.95, gain: 1.04, glow: '#ffc2b0' },
+  { name: '紫罗兰',   hue:  0.385, sat: 1.05, gain: 1.05, glow: '#d9b8ff' },
+  { name: '火焰红',   hue:  0.630, sat: 1.10, gain: 1.05, glow: '#ffb37a' },
+  { name: '香槟金',   hue: -0.220, sat: 0.58, gain: 1.12, glow: '#ffe6b0' },
+  { name: '极地银',   hue:  0.000, sat: 0.16, gain: 1.16, glow: '#eaf3ff' }
+];
+const btnColor = document.getElementById('btnColor');
+const palTarget = { hue: 0, sat: 1, gain: 1 };   // 目标值，主循环里缓动过去
+let palIndex = 0;
+
+function applyPalette(i, silent){
+  palIndex = ((i % PALETTES.length) + PALETTES.length) % PALETTES.length;
+  const p = PALETTES[palIndex];
+  palTarget.hue  = p.hue * Math.PI * 2;
+  palTarget.sat  = p.sat;
+  palTarget.gain = p.gain;
+  glowMat.color.set(p.glow);
+  document.documentElement.style.setProperty('--tree-tint', p.glow);
+  btnColor.textContent = palIndex === 0 ? '换颜色' : p.name;
+  btnColor.classList.toggle('on', palIndex !== 0);
+  try { localStorage.setItem('tree-palette', String(palIndex)); } catch(_){}
+  if (!silent) toast('配色：<b>' + p.name + '</b><br><small>再点「' + btnColor.textContent + '」换下一套（共 ' + PALETTES.length + ' 套）</small>', 2600);
+}
+
+btnColor.addEventListener('click', () => applyPalette(palIndex + 1));
+
+// 记住上次选的配色
+(function restorePalette(){
+  let saved = 0;
+  try { saved = Number(localStorage.getItem('tree-palette')) || 0; } catch(_){}
+  if (saved > 0 && saved < PALETTES.length){
+    applyPalette(saved, true);
+    uniforms.uHue.value  = palTarget.hue;    // 首屏直接到位，不要缓动
+    uniforms.uSat.value  = palTarget.sat;
+    uniforms.uGain.value = palTarget.gain;
+  }
+})();
+
+/* ---------- 保存：起个名字 → 生成并打开一份属于你自己的新网页 ---------- */
+const titleEl  = document.getElementById('title');
+const btnSave  = document.getElementById('btnSave');
+const saveDlg  = document.getElementById('saveDlg');
+const saveName = document.getElementById('saveName');
+const saveOk   = document.getElementById('saveOk');
+const SITE_URL = 'https://wyx520www.github.io/christmas-tree-v17.6/index.html';
+const MY_PAGE  = 'my.html';                 // 可转发的专属页面（内容与首页相同，只多读了链接里的配置）
+let pendingWin = null;          // 保存时先开的新窗口，免得被浏览器拦成弹窗
+
+/* 把配置塞进网址：#c=<base64url(JSON)> */
+function encConf(obj){
+  const s = JSON.stringify(obj);
+  const b = btoa(unescape(encodeURIComponent(s)));
+  return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function decConf(txt){
+  let s = String(txt).replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  return JSON.parse(decodeURIComponent(escape(atob(s))));
+}
+
+/* 分享用的照片：压到 150px，避免网址长到发不出去 */
+function shrinkPhoto(dataUrl){
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const k = 150 / Math.max(img.width || 1, img.height || 1);
+        const w = Math.max(1, Math.round((img.width || 1) * Math.min(1, k)));
+        const h = Math.max(1, Math.round((img.height || 1) * Math.min(1, k)));
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        res(c.toDataURL('image/jpeg', 0.55));
+      } catch(_){ res(dataUrl); }
+    };
+    img.onerror = () => res(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+async function saveMyPage(nameIn){
+  const old = btnSave.textContent;
+  btnSave.disabled = true;
+  btnSave.textContent = '保存中…';
+  try {
+    const myName = String(nameIn || '').replace(/\s+/g, ' ').trim().slice(0, 24) || '我的圣诞树';
+
+    const conf = {
+      name: myName,
+      title: titleEl.textContent.trim() || 'Merry Christmas',
+      palette: palIndex,
+      photos: (await Promise.all(photos.map(p => p.raw).filter(Boolean).map(shrinkPhoto))),
+      base: LOCAL_BASE
+    };
+
+    // 先存一份在本机，方便本机直接打开（同源页面才容易要到摄像头）
+    try { localStorage.setItem('tree-fname', myName); } catch(_){}
+    try { localStorage.setItem('tree-myconf', JSON.stringify(conf)); } catch(_){}
+    try { sessionStorage.removeItem('mine-migrated'); } catch(_){}
+
+    const page = /^https?:/i.test(LOCAL_BASE) ? (LOCAL_BASE + MY_PAGE) : SITE_URL;
+    let link = page + '#c=' + encConf(conf);
+
+    // 链接太长聊天软件会吞掉，超过 4000 字符就把照片去掉，保证一定发得出去
+    let droppedPhotos = false;
+    if (link.length > 4000 && conf.photos.length){
+      droppedPhotos = true;
+      conf.photos = [];
+      try { localStorage.setItem('tree-myconf', JSON.stringify({
+        name: myName, title: conf.title, palette: conf.palette,
+        photos: (photos.map(p => p.raw).filter(Boolean)), base: LOCAL_BASE
+      })); } catch(_){}
+      link = page + '#c=' + encConf(conf);
+    }
+
+    // 打开这个网址（优先用之前预开的小窗，避免被当成弹窗拦掉）
+    let opened = false;
+    if (pendingWin && !pendingWin.closed){
+      try { pendingWin.location.href = link; opened = true; } catch(_){}
+    }
+    if (!opened){
+      const w = window.open(link, '_blank');
+      opened = !!w;
+    }
+
+    // 把网址显示出来，方便复制转发
+    linkUrlEl.value = link;
+    linkTipEl.textContent = droppedPhotos
+      ? '照片太多，链接会超出聊天软件的长度，这次只带了名字和配色（照片仍在你本机这份里）。'
+      : '复制下面的网址就能转发，别人打开看到的就是你现在这棵树。';
+    linkDlg.classList.add('show');
+
+    if (!opened) toast('浏览器拦了新标签页，网址在弹窗里，复制到地址栏就能打开。', 8000);
+  } catch (e){
+    toast('保存失败：' + esc(String(e && e.message || e).slice(0, 80)) + '<br><small>确认是在 wyx520www.github.io 这个网址里点的保存。</small>', 9000);
+  } finally {
+    btnSave.disabled = false;
+    btnSave.textContent = old;
+  }
+}
+
+function openSaveDialog(){
+  let last = '';
+  try { last = localStorage.getItem('tree-fname') || ''; } catch(_){}
+  saveName.value = (last || '我的圣诞树').replace(/\.html$/i, '');
+  saveDlg.classList.add('show');
+  setTimeout(() => { saveName.focus(); saveName.select(); }, 60);
+}
+function closeSaveDialog(){ saveDlg.classList.remove('show'); }
+
+btnSave.addEventListener('click', () => {
+  pendingWin = window.open('', '_blank');      // 顺手先占个新标签页
+  openSaveDialog();
+});
+saveOk.addEventListener('click', () => {
+  const v = saveName.value.trim();
+  if (!v){ saveName.focus(); return; }
+  closeSaveDialog();
+  saveMyPage(v);
+});
+document.getElementById('saveCancel').addEventListener('click', () => {
+  if (pendingWin && !pendingWin.closed) pendingWin.close();
+  closeSaveDialog();
+});
+saveDlg.addEventListener('click', e => { if (e.target === saveDlg) closeSaveDialog(); });
+saveName.addEventListener('keydown', e => {
+  if (e.key === 'Enter'){ e.preventDefault(); saveOk.click(); }
+  if (e.key === 'Escape'){ e.preventDefault(); closeSaveDialog(); }
+});
+
+/* ---------- 网址弹窗：复制 / 关闭 ---------- */
+const linkDlg    = document.getElementById('linkDlg');
+const linkUrlEl  = document.getElementById('linkUrl');
+const linkTipEl  = document.getElementById('linkTip');
+document.getElementById('linkCopy').addEventListener('click', async () => {
+  const t = linkUrlEl.value;
+  try { await navigator.clipboard.writeText(t); toast('网址已复制，去粘贴给ta吧。', 3000); return; } catch(_){}
+  try {
+    linkUrlEl.select();
+    linkUrlEl.setSelectionRange(0, t.length);
+    document.execCommand('copy');
+    toast('网址已复制，去粘贴给ta吧。', 3000);
+  } catch(_){
+    toast('复制不了的话，长按上面的输入框全选再复制。', 5000);
+  }
+});
+document.getElementById('linkClose').addEventListener('click', () => linkDlg.classList.remove('show'));
+linkDlg.addEventListener('click', e => { if (e.target === linkDlg) linkDlg.classList.remove('show'); });
+
+/* ---------- 打开「我的版本」时套用内置配置 ---------- */
+function applyConf(MY){
+  if (!MY) return;
+  if (MY.base) window.__MY_BASE = MY.base;
+  if (MY.title){
+    titleEl.textContent = MY.title;
+    document.title = MY.title + ' · 手势交互圣诞树';
+  }
+  if (MY.name) document.title = MY.name + ' · 手势交互圣诞树';
+  if (typeof MY.palette === 'number'){
+    applyPalette(MY.palette, true);
+    uniforms.uHue.value  = palTarget.hue;
+    uniforms.uSat.value  = palTarget.sat;
+    uniforms.uGain.value = palTarget.gain;
+  }
+  if (Array.isArray(MY.photos) && MY.photos.length){
+    MY.photos.forEach(addPhotoFromSrc);
+    refreshPhotoBtn();
+  }
+}
+
+(function initMyConf(){
+  if (window.__MY_CONF){ applyConf(window.__MY_CONF); return; }
+  // ① 网址里带着配置（保存出来的专属链接）
+  const m = location.hash.match(/[#&]c=([^&]+)/);
+  if (m){
+    try {
+      const MY = decConf(decodeURIComponent(m[1]));
+      applyConf(MY);
+      if (MY && MY.name) document.title = MY.name + ' · 手势交互圣诞树';
+      return;
+    } catch(_){}
+  }
+  // ② 从本地专属页被带到同源页面时，用浏览器里存的那份配置
+  if (!/[?&]mine=1\b/.test(location.search)) return;
+  try {
+    const raw = localStorage.getItem('tree-myconf');
+    if (raw){
+      applyConf(JSON.parse(raw));
+      toast('已换上你保存的那棵树。', 2600);
+    }
+  } catch(_){}
+})();
+
+/* ---------- 主循环 ---------- */
+const clock = new THREE.Clock();
+let autoSpin = 0.0016;
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t  = clock.elapsedTime;
+
+  // —— 「3」手势演出时间线 ——
+  let textMix = 0;
+  if (textShow.t >= 0){
+    textShow.t += dt;
+    const T = textShow.t;
+    const { burst, form, hold, back } = TEXT_TL;
+    if (T < burst){
+      spreadTarget = 1;                                  // 炸开
+    } else if (T < burst + form){
+      const k = (T - burst) / form;                      // 聚成字
+      textMix = k * k * (3 - 2 * k);
+      spreadTarget = 1;
+    } else if (T < burst + form + hold){
+      textMix = 1;                                       // 停留
+      spreadTarget = 1;
+    } else if (T < burst + form + hold + back){
+      const k = (T - burst - form - hold) / back;        // 收回成树
+      textMix = 1 - k * k * (3 - 2 * k);
+      spreadTarget = 0;
+    } else {
+      textMix = 0;
+      spreadTarget = 0;
+      textShow.t = -1;
+      textShow.lastEnd = performance.now();
+    }
+  }
+  uniforms.uText.value = textMix;
+
+  // 散开度平滑（SPREAD_SPEED 越小，散开/聚拢越慢；成字过程中炸开要快）
+  const spd = textShow.t >= 0 ? 4.2 : SPREAD_SPEED;
+  spread += (spreadTarget - spread) * Math.min(1, dt * spd);
+  uniforms.uSpread.value = spread;
+  uniforms.uTime.value = t;
+
+  // 旋转：手势 + 拖拽 + 自动（成字时把树转正，方便读字）
+  if (!handActive) autoSpin = 0.0016;
+  if (textMix > 0.02){
+    // 成字时缓慢左右摆动 ±9°，让多层粒子的厚度露出立体感
+    const sway = Math.sin(t * 0.85) * 0.14;
+    rotTarget += (sway - rotTarget) * Math.min(1, dt * 2.0);
+    spinVel = 0;
+  } else {
+    // 「1」手势的惯性旋转：起步极快，按指数衰减，最终停下
+    if (spinVel > 0.004){
+      rotTarget += spinVel * dt;
+      spinVel *= Math.pow(0.11, dt);       // 约 4 秒完全停住
+      spinHold = 2.5;                      // 停稳后 2.5 秒不叠加自动慢转
+    } else {
+      spinVel = 0;
+      spinHold = Math.max(0, spinHold - dt);
+    }
+    if (spinHold <= 0) rotTarget += autoSpin;
+  }
+  // 高速旋转时提高跟随速度，否则会被平滑掉、看着不快
+  rotY += (rotTarget - rotY) * Math.min(1, dt * (spinVel > 2 ? 40 : 6));
+  world.rotation.y = rotY;
+
+  // 照片：树上小照片 ↔ 镜头前调出（一次一张）
+  updatePhotos(dt, rotY, spread, textMix);
+  updateCaption();
+
+  // 换色缓动：0.25 秒左右过渡到新配色
+  const kc = Math.min(1, dt * 6);
+  uniforms.uHue.value  += (palTarget.hue  - uniforms.uHue.value)  * kc;
+  uniforms.uSat.value  += (palTarget.sat  - uniforms.uSat.value)  * kc;
+  uniforms.uGain.value += (palTarget.gain - uniforms.uGain.value) * kc;
+
+  // 视角
+  camDist += (camTarget - camDist) * Math.min(1, dt * 5);
+  camera.position.z = camDist + textMix * 0.8;
+  camera.position.y = 2.2 + Math.sin(t * 0.35) * 0.25;
+  camera.lookAt(0, 1.2 + spread * 0.6 - textMix * 0.35, 0);
+
+  // 星芒呼吸（成字时让位给文字）
+  glow.scale.setScalar(3.4 + Math.sin(t * 1.7) * 0.5 + spread * 0.6);
+  glowMat.opacity = (0.42 + Math.sin(t * 1.7) * 0.08) * (1 - spread * 0.88) * (1 - textMix);
+
+  // 飘雪
+  const sp = snowGeo.attributes.position.array;
+  for (let i = 0; i < SNOW; i++){
+    const v = snowVel[i];
+    sp[i*3+1] -= v.y * dt * 0.7;
+    sp[i*3]   += Math.sin(t * 0.8 + v.phase) * 0.01 + v.x * dt * 0.6;
+    if (sp[i*3+1] < -7){
+      sp[i*3+1] = 13;
+      sp[i*3]   = rnd(-18, 18);
+      sp[i*3+2] = rnd(-12, 12);
+    }
+  }
+  snowGeo.attributes.position.needsUpdate = true;
+
+  // 烟花
+  for (let i = fireworks.length - 1; i >= 0; i--){
+    const f = fireworks[i];
+    f.life += dt;
+    const p = f.pts.geometry.attributes.position.array;
+    for (let k = 0; k < f.vel.length; k++){
+      const v = f.vel[k];
+      p[k*3]   += v.x * dt;
+      p[k*3+1] += v.y * dt;
+      p[k*3+2] += v.z * dt;
+      v.multiplyScalar(0.972);
+      v.y -= 1.5 * dt;
+    }
+    f.pts.geometry.attributes.position.needsUpdate = true;
+    f.pts.material.opacity = Math.max(0, 1 - f.life / f.max);
+    if (f.life > f.max){
+      scene.remove(f.pts);
+      f.pts.geometry.dispose();
+      f.pts.material.dispose();
+      fireworks.splice(i, 1);
+    }
+  }
+
+  // 背景星尘缓慢自转
+  bgStars.rotation.y += dt * 0.012;
+
+  renderer.render(scene, camera);
+}
+animate();
+
+// 启动成功：收起「正在载入」提示（给启动兜底脚本的标记）
+window.__treeReady = true;
+(function () {
+  const el = document.getElementById('boot');
+  if (!el) return;
+  el.classList.add('hide');
+  setTimeout(() => el.remove(), 700);
+})();
+
+/* ---------- 自适应 ---------- */
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, PR_CAP));
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  uniforms.uPixel.value = renderer.getPixelRatio();
+  uniforms.uDpr.value = innerHeight * 0.5;
+});
+
+// 首次交互后提示收敛
+setTimeout(() => {
+  if (!handActive && !toastEl.classList.contains('show')){
+    toast('点右下角 <b>开启手势</b>，张手星光散开、握拳聚成树<br><small>不授权摄像头也能玩：拖动旋转、点击放烟花</small>', 6000);
+  }
+}, 1800);
+</script>
+</body>
+</html>

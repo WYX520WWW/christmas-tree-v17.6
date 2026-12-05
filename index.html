@@ -134,11 +134,23 @@
 <div class="dlg" id="saveDlg">
   <div class="dlg-card">
     <h3>给你的新网页起个名字</h3>
-    <p>保存后会打开一个属于你的新网页，这个名字就是它的文件名<br>页面上的「Merry Christmas」保持不变</p>
+    <p>保存后会得到一个属于你的网址，名字会显示在浏览器标签上<br>树、配色、照片都在里面，这个网址可以转发给别人看</p>
     <input id="saveName" maxlength="24" placeholder="例如：可可的圣诞树" autocomplete="off" spellcheck="false">
     <div class="dlg-row">
       <button class="btn ghost" id="saveCancel">取消</button>
       <button class="btn" id="saveOk">保存并打开</button>
+    </div>
+  </div>
+</div>
+
+<div class="dlg" id="linkDlg">
+  <div class="dlg-card">
+    <h3>你的网页网址</h3>
+    <p id="linkTip">把它复制下来就能转发，别人打开看到的就是你现在这棵树</p>
+    <input id="linkUrl" readonly autocomplete="off" spellcheck="false" style="font-size:11px">
+    <div class="dlg-row">
+      <button class="btn ghost" id="linkCopy">复制网址</button>
+      <button class="btn" id="linkClose">知道了</button>
     </div>
   </div>
 </div>
@@ -1536,52 +1548,39 @@ const saveDlg  = document.getElementById('saveDlg');
 const saveName = document.getElementById('saveName');
 const saveOk   = document.getElementById('saveOk');
 const SITE_URL = 'https://wyx520www.github.io/christmas-tree-v17.6/index.html';
+const MY_PAGE  = 'my.html';                 // 可转发的专属页面（内容与首页相同，只多读了链接里的配置）
 let pendingWin = null;          // 保存时先开的新窗口，免得被浏览器拦成弹窗
 
-async function buildMyPage(nameIn){
-  const myName = String(nameIn || '').replace(/\s+/g, ' ').trim().slice(0, 24) || 'my-christmas';
+/* 把配置塞进网址：#c=<base64url(JSON)> */
+function encConf(obj){
+  const s = JSON.stringify(obj);
+  const b = btoa(unescape(encodeURIComponent(s)));
+  return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function decConf(txt){
+  let s = String(txt).replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  return JSON.parse(decodeURIComponent(escape(atob(s))));
+}
 
-  // 取一份当前页面源码：优先自己，其次上次保存时的来源页，最后线上原版
-  let src = '';
-  let srcBase = '';
-  const own = location.href.split('#')[0].split('?')[0];
-  const cands = [own, window.__MY_BASE || '', SITE_URL];
-  for (const b of cands){
-    if (!b || !/^https?:/i.test(b)) continue;
-    try {
-      const res = await fetch(b + '?save=' + Date.now(), { cache: 'no-store' });
-      if (!res.ok) continue;
-      const t = await res.text();
-      if (t.length > 2000 && t.includes('</head>')){ src = t; srcBase = b.split('?')[0]; break; }
-    } catch(_){}
-  }
-  if (!src) throw new Error('拿不到页面源码，检查一下网络');
-
-  const conf = {
-    name: myName,                                             // 这份网页的名字（浏览器标签上显示）
-    title: titleEl.textContent.trim() || 'Merry Christmas',   // 页面大标题保持原样
-    palette: palIndex,
-    photos: photos.map(p => p.raw).filter(Boolean),
-    base: srcBase                                             // 便于这份新页面以后继续保存
-  };
-
-  // 先清掉 <head> 里的旧配置（只动 head，不碰正文脚本），反复保存不会越存越大
-  let headEnd = src.indexOf('</head>');
-  if (headEnd > 0){
-    let at = src.indexOf('<script>window.__MY_CONF={');
-    while (at >= 0 && at < headEnd){
-      const close = src.indexOf('<\/script>', at);
-      if (close < 0) break;
-      src = src.slice(0, at) + src.slice(close + 9);
-      headEnd = src.indexOf('</head>');
-      at = src.indexOf('<script>window.__MY_CONF={');
-    }
-  }
-  const inject = '<script>window.__MY_CONF=' +
-    JSON.stringify(conf).replace(/<\//g, '<\\/') + ';<\/script>';
-  src = src.replace('</head>', inject + '</head>');
-
-  return { src, conf, name: (myName.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'my-christmas') + '.html' };
+/* 分享用的照片：压到 150px，避免网址长到发不出去 */
+function shrinkPhoto(dataUrl){
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const k = 150 / Math.max(img.width || 1, img.height || 1);
+        const w = Math.max(1, Math.round((img.width || 1) * Math.min(1, k)));
+        const h = Math.max(1, Math.round((img.height || 1) * Math.min(1, k)));
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        res(c.toDataURL('image/jpeg', 0.55));
+      } catch(_){ res(dataUrl); }
+    };
+    img.onerror = () => res(dataUrl);
+    img.src = dataUrl;
+  });
 }
 
 async function saveMyPage(nameIn){
@@ -1589,45 +1588,56 @@ async function saveMyPage(nameIn){
   btnSave.disabled = true;
   btnSave.textContent = '保存中…';
   try {
-    const { src, conf, name } = await buildMyPage(nameIn);
-    const blob = new Blob([src], { type: 'text/html;charset=utf-8' });
-    const url  = URL.createObjectURL(blob);
+    const myName = String(nameIn || '').replace(/\s+/g, ' ').trim().slice(0, 24) || '我的圣诞树';
 
-    // 先把配置存进浏览器（同源），iOS 上直接走「同源页面」这条路，摄像头才给权限
-    try { localStorage.setItem('tree-fname', nameIn || ''); } catch(_){}
+    const conf = {
+      name: myName,
+      title: titleEl.textContent.trim() || 'Merry Christmas',
+      palette: palIndex,
+      photos: (await Promise.all(photos.map(p => p.raw).filter(Boolean).map(shrinkPhoto))),
+      base: LOCAL_BASE
+    };
+
+    // 先存一份在本机，方便本机直接打开（同源页面才容易要到摄像头）
+    try { localStorage.setItem('tree-fname', myName); } catch(_){}
     try { localStorage.setItem('tree-myconf', JSON.stringify(conf)); } catch(_){}
     try { sessionStorage.removeItem('mine-migrated'); } catch(_){}
 
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-                  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const openUrl = isIOS ? (LOCAL_BASE + '?mine=1') : url;
+    const page = /^https?:/i.test(LOCAL_BASE) ? (LOCAL_BASE + MY_PAGE) : SITE_URL;
+    let link = page + '#c=' + encConf(conf);
 
-    // 1) 打开新网页（优先用之前预开的小窗，避免被拦）
+    // 链接太长聊天软件会吞掉，超过 4000 字符就把照片去掉，保证一定发得出去
+    let droppedPhotos = false;
+    if (link.length > 4000 && conf.photos.length){
+      droppedPhotos = true;
+      conf.photos = [];
+      try { localStorage.setItem('tree-myconf', JSON.stringify({
+        name: myName, title: conf.title, palette: conf.palette,
+        photos: (photos.map(p => p.raw).filter(Boolean)), base: LOCAL_BASE
+      })); } catch(_){}
+      link = page + '#c=' + encConf(conf);
+    }
+
+    // 打开这个网址（优先用之前预开的小窗，避免被当成弹窗拦掉）
     let opened = false;
     if (pendingWin && !pendingWin.closed){
-      try { pendingWin.location.href = openUrl; opened = true; } catch(_){}
+      try { pendingWin.location.href = link; opened = true; } catch(_){}
     }
     if (!opened){
-      const w = window.open(openUrl, '_blank');
+      const w = window.open(link, '_blank');
       opened = !!w;
     }
 
-    // 2) 同时下载一份文件，方便以后变成永久网址
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => { if (!opened) URL.revokeObjectURL(url); }, 60000);
+    // 把网址显示出来，方便复制转发
+    linkUrlEl.value = link;
+    linkTipEl.textContent = droppedPhotos
+      ? '照片太多，链接会超出聊天软件的长度，这次只带了名字和配色（照片仍在你本机这份里）。'
+      : '复制下面的网址就能转发，别人打开看到的就是你现在这棵树。';
+    linkDlg.classList.add('show');
 
-    toast((opened ? '新网页已经打开了：<b>' : '已生成新网页：<b>') + esc(name) + '</b><br><small>' +
-          (conf.photos.length ? '照片和配色都带过去了，共 ' + conf.photos.length + ' 张。' : '配色都带过去了。') +
-          (opened ? '' : '（浏览器拦了新标签页，文件已下载到本地，双击就能打开）') +
-          '点它下面的「开启手势」就能用手势。</small>', 12000);
+    if (!opened) toast('浏览器拦了新标签页，网址在弹窗里，复制到地址栏就能打开。', 8000);
   } catch (e){
-    toast('保存失败：' + esc(String(e && e.message || e).slice(0, 80)) +
-          '<br><small>请确认是在 wyx520www.github.io 这个网址里点的保存。</small>', 9000);
+    toast('保存失败：' + esc(String(e && e.message || e).slice(0, 80)) + '<br><small>确认是在 wyx520www.github.io 这个网址里点的保存。</small>', 9000);
   } finally {
     btnSave.disabled = false;
     btnSave.textContent = old;
@@ -1663,6 +1673,25 @@ saveName.addEventListener('keydown', e => {
   if (e.key === 'Escape'){ e.preventDefault(); closeSaveDialog(); }
 });
 
+/* ---------- 网址弹窗：复制 / 关闭 ---------- */
+const linkDlg    = document.getElementById('linkDlg');
+const linkUrlEl  = document.getElementById('linkUrl');
+const linkTipEl  = document.getElementById('linkTip');
+document.getElementById('linkCopy').addEventListener('click', async () => {
+  const t = linkUrlEl.value;
+  try { await navigator.clipboard.writeText(t); toast('网址已复制，去粘贴给ta吧。', 3000); return; } catch(_){}
+  try {
+    linkUrlEl.select();
+    linkUrlEl.setSelectionRange(0, t.length);
+    document.execCommand('copy');
+    toast('网址已复制，去粘贴给ta吧。', 3000);
+  } catch(_){
+    toast('复制不了的话，长按上面的输入框全选再复制。', 5000);
+  }
+});
+document.getElementById('linkClose').addEventListener('click', () => linkDlg.classList.remove('show'));
+linkDlg.addEventListener('click', e => { if (e.target === linkDlg) linkDlg.classList.remove('show'); });
+
 /* ---------- 打开「我的版本」时套用内置配置 ---------- */
 function applyConf(MY){
   if (!MY) return;
@@ -1686,7 +1715,17 @@ function applyConf(MY){
 
 (function initMyConf(){
   if (window.__MY_CONF){ applyConf(window.__MY_CONF); return; }
-  // 从本地专属页被「在正式页打开」带过来时，用浏览器里存的那份配置
+  // ① 网址里带着配置（保存出来的专属链接）
+  const m = location.hash.match(/[#&]c=([^&]+)/);
+  if (m){
+    try {
+      const MY = decConf(decodeURIComponent(m[1]));
+      applyConf(MY);
+      if (MY && MY.name) document.title = MY.name + ' · 手势交互圣诞树';
+      return;
+    } catch(_){}
+  }
+  // ② 从本地专属页被带到同源页面时，用浏览器里存的那份配置
   if (!/[?&]mine=1\b/.test(location.search)) return;
   try {
     const raw = localStorage.getItem('tree-myconf');
