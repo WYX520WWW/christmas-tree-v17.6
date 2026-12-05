@@ -1029,13 +1029,17 @@ async function enableGesture(){
   const ua = navigator.userAgent || '';
   const inWx = /MicroMessenger|WeChat/i.test(ua);
   const localPage = !/^https?:/i.test(location.href);   // blob: / file: 打开的专属页面
+  const fallbackHTML = localPage
+    ? '<br><a href="' + LOCAL_BASE + '?mine=1" style="color:#ffe1a8">在正式页打开同一棵树 →</a>'
+    : '';
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
     btnCam.disabled = false;
     btnCam.textContent = '开启手势';
     setCamStat('');
     toast(localPage
-      ? '这份「自己的网页」是本地生成的，手机浏览器不给它摄像头权限。<br><small>想用手势：把保存时下载的 HTML 文件发给我，我放到你的网站上，那个网址就能开摄像头。</small>'
-      : '这个浏览器不允许网页调用摄像头。<br><small>请用系统自带的 Safari / Chrome 打开这个网址；如果在微信里，点右上角「···」→ 在浏览器打开。</small>', 10000);
+      ? '这个浏览器不给本地生成的页面用摄像头。' + fallbackHTML +
+        '<br><small>上面那个链接是同一棵树，只是走正式网址，摄像头就能用。</small>'
+      : '这个浏览器不允许网页调用摄像头。<br><small>请用系统自带的 Safari / Chrome 打开这个网址；如果在微信里，点右上角「···」→ 在浏览器打开。</small>', 12000);
     return;
   }
   if (inWx){
@@ -1068,9 +1072,9 @@ async function enableGesture(){
       (denied ? '摄像头权限被拒绝了。' : noCam ? '没找到摄像头。' : '摄像头打不开。') +
       '<br><small>' + msg.slice(0, 100) + '</small>' +
       '<br><small>' + (localPage
-        ? '本地生成的页面常被手机拦住摄像头；把这个网页文件发给我放到网站上，就能正常开手势。'
+        ? '本地生成的页面常被手机拦住摄像头。' + fallbackHTML
         : '已切到触摸模式：拖动旋转、点击放烟花。') + '</small>',
-      10000
+      12000
     );
     hintEl.innerHTML = '拖动旋转 · 滚轮缩放 · 点击夜空放烟花';
     return;
@@ -1566,6 +1570,7 @@ async function saveMyPage(nameIn){
     setTimeout(() => { if (!opened) URL.revokeObjectURL(url); }, 60000);
 
     try { localStorage.setItem('tree-fname', nameIn || ''); } catch(_){}
+    try { localStorage.setItem('tree-myconf', JSON.stringify(conf)); } catch(_){}
 
     toast((opened ? '新网页已经打开了：<b>' : '已生成新网页：<b>') + esc(name) + '</b><br><small>' +
           (conf.photos.length ? '照片和配色都带过去了，共 ' + conf.photos.length + ' 张。' : '配色都带过去了。') +
@@ -1610,8 +1615,7 @@ saveName.addEventListener('keydown', e => {
 });
 
 /* ---------- 打开「我的版本」时套用内置配置 ---------- */
-(function applyMyConf(){
-  const MY = window.__MY_CONF;
+function applyConf(MY){
   if (!MY) return;
   if (MY.base) window.__MY_BASE = MY.base;
   if (MY.title){
@@ -1628,6 +1632,19 @@ saveName.addEventListener('keydown', e => {
     MY.photos.forEach(addPhotoFromSrc);
     refreshPhotoBtn();
   }
+}
+
+(function initMyConf(){
+  if (window.__MY_CONF){ applyConf(window.__MY_CONF); return; }
+  // 从本地专属页被「在正式页打开」带过来时，用浏览器里存的那份配置
+  if (!/[?&]mine=1\b/.test(location.search)) return;
+  try {
+    const raw = localStorage.getItem('tree-myconf');
+    if (raw){
+      applyConf(JSON.parse(raw));
+      toast('已换上你保存的那棵树。', 2600);
+    }
+  } catch(_){}
 })();
 
 /* ---------- 主循环 ---------- */
