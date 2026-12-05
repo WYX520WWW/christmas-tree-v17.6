@@ -1060,15 +1060,40 @@ async function enableGesture(){
   }
 
   // 先开摄像头：立刻能看到自己，再去下模型，手机上才有“点到了”的反馈
+  const withTimeout = (p, ms, why) => Promise.race([
+    p,
+    new Promise((_, rej) => setTimeout(() => rej(new Error(why)), ms))
+  ]);
+
+  // 之前被拒过的站点，getUserMedia 不会再弹授权框，直接报个明确的错
+  try {
+    if (navigator.permissions && navigator.permissions.query){
+      const st = await withTimeout(navigator.permissions.query({ name: 'camera' }), 1500, 'timeout');
+      if (st && st.state === 'denied'){
+        btnCam.disabled = false;
+        btnCam.textContent = '开启手势';
+        setCamStat('');
+        if (canMigrate()){ migrateNow(); return; }
+        toast('这个网址的摄像头权限之前被拒绝了。<br><small>点地址栏左边的锁/盾牌图标 → 把「摄像头」改成「允许」→ 刷新页面再来。</small>', 12000);
+        return;
+      }
+    }
+  } catch(_){}
+
   try {
     let stream = null;
+    setCamStat('等待摄像头授权…');
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      stream = await withTimeout(navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
-      });
+      }), 9000, '摄像头一直没有响应');
     } catch (e0){
+      if (/一直没有响应/.test(String(e0 && e0.message || e0))) throw e0;
       // 部分安卓机不支持 facingMode 约束，退一步再要一次
-      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      stream = await withTimeout(
+        navigator.mediaDevices.getUserMedia({ video: true, audio: false }),
+        9000, '摄像头一直没有响应'
+      );
     }
     camStream = stream;
     videoEl.srcObject = camStream;
@@ -1081,13 +1106,14 @@ async function enableGesture(){
     const msg = String(camErr && camErr.message || camErr);
     const denied = /NotAllowed|Permission|denied/i.test(msg);
     const noCam  = /NotFound|DevicesNotFound|no camera/i.test(msg);
+    const stuck  = /没有响应/.test(msg);
     if (canMigrate()){ migrateNow(); return; }
     toast(
-      (denied ? '摄像头权限被拒绝了。' : noCam ? '没找到摄像头。' : '摄像头打不开。') +
-      '<br><small>' + msg.slice(0, 100) + '</small>' +
+      (denied ? '摄像头权限被拒绝了。' : noCam ? '没找到摄像头。' : stuck ? '浏览器一直没弹摄像头授权。' : '摄像头打不开。') +
+      '<br><small>' + (stuck ? '换成本机默认浏览器（Chrome / Safari / 手机自带浏览器）打开这个网址再试一次。' : msg.slice(0, 100)) + '</small>' +
       '<br><small>' + (localPage
         ? '本地生成的页面常被手机拦住摄像头。'
-        : '已切到触摸模式：拖动旋转、点击放烟花。') + '</small>',
+        : '也可以先用触摸模式：拖动旋转、点击放烟花。') + '</small>',
       12000
     );
     hintEl.innerHTML = '拖动旋转 · 滚轮缩放 · 点击夜空放烟花';
