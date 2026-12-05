@@ -873,20 +873,32 @@ function setCamStat(text){ if (camStat) camStat.textContent = text || ''; }
 /* ---------- 依赖源：国内 npm 镜像优先，本站 / GitHub 加速镜像兜底 ---------- */
 const MP_CDN = 'https://registry.npmmirror.com/@mediapipe/tasks-vision/0.10.14/files';
 
+/* 「本站目录」：普通网址就是当前目录；从本地文件 / blob 打开的专属页面，
+   用保存时记下的来源站，否则相对路径会解析失败，手势就永远起不来 */
+const LOCAL_BASE = (() => {
+  const h = location.href;
+  if (/^https?:/i.test(h)) return h.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
+  const b = (window.__MY_CONF && window.__MY_CONF.base) || '';
+  if (/^https?:/i.test(b)) return b.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
+  return 'https://wyx520www.github.io/christmas-tree-v17.6/';
+})();
+
 const BUNDLE_URLS = [
   MP_CDN + '/vision_bundle.mjs',
-  './vision_bundle.mjs'
+  LOCAL_BASE + 'vision_bundle.mjs'
 ];
+window.__LOCAL_BASE = LOCAL_BASE;    // 调试用：看这份页面去哪里取依赖
+document.documentElement.dataset.localBase = LOCAL_BASE;
 
 /* MediaPipe 会拼成 `${base}/vision_wasm_internal.js`，所以这里不带结尾斜杠 */
 const WASM_BASES = [
   MP_CDN + '/wasm',
-  '.'
+  LOCAL_BASE.replace(/\/+$/, '')
 ];
 
 /* 模型 7.5MB，本站优先，其次国内可达的 GitHub 加速镜像（均带 CORS） */
 const MODEL_BASES = [
-  '',
+  LOCAL_BASE,
   'https://ghproxy.net/https://raw.githubusercontent.com/WYX520WWW/christmas-tree-v17.6/main/',
   'https://gh-proxy.com/https://raw.githubusercontent.com/WYX520WWW/christmas-tree-v17.6/main/',
   'https://ghfast.top/https://raw.githubusercontent.com/WYX520WWW/christmas-tree-v17.6/main/'
@@ -999,7 +1011,7 @@ async function fetchBytes(name, key, hintMB, bases){
 async function buildLandmarker(vision, fileset, delegate){
   const baseOptions = modelBytes
     ? { modelAssetBuffer: modelBytes.slice(), delegate }   // 每次给一份新副本，避免被上一次初始化吃掉
-    : { modelAssetPath: './hand_landmarker.task', delegate };
+    : { modelAssetPath: LOCAL_BASE + 'hand_landmarker.task', delegate };
   return vision.HandLandmarker.createFromOptions(fileset, {
     baseOptions,
     runningMode: 'VIDEO',
@@ -1016,11 +1028,14 @@ async function enableGesture(){
 
   const ua = navigator.userAgent || '';
   const inWx = /MicroMessenger|WeChat/i.test(ua);
+  const localPage = !/^https?:/i.test(location.href);   // blob: / file: 打开的专属页面
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
     btnCam.disabled = false;
     btnCam.textContent = '开启手势';
     setCamStat('');
-    toast('这个浏览器不允许网页调用摄像头。<br><small>请用系统自带的 Safari / Chrome 打开这个网址；如果在微信里，点右上角「···」→ 在浏览器打开。</small>', 9000);
+    toast(localPage
+      ? '这份「自己的网页」是本地生成的，手机浏览器不给它摄像头权限。<br><small>想用手势：把保存时下载的 HTML 文件发给我，我放到你的网站上，那个网址就能开摄像头。</small>'
+      : '这个浏览器不允许网页调用摄像头。<br><small>请用系统自带的 Safari / Chrome 打开这个网址；如果在微信里，点右上角「···」→ 在浏览器打开。</small>', 10000);
     return;
   }
   if (inWx){
@@ -1052,8 +1067,10 @@ async function enableGesture(){
     toast(
       (denied ? '摄像头权限被拒绝了。' : noCam ? '没找到摄像头。' : '摄像头打不开。') +
       '<br><small>' + msg.slice(0, 100) + '</small>' +
-      '<br><small>已切到触摸模式：拖动旋转、点击放烟花。</small>',
-      9000
+      '<br><small>' + (localPage
+        ? '本地生成的页面常被手机拦住摄像头；把这个网页文件发给我放到网站上，就能正常开手势。'
+        : '已切到触摸模式：拖动旋转、点击放烟花。') + '</small>',
+      10000
     );
     hintEl.innerHTML = '拖动旋转 · 滚轮缩放 · 点击夜空放烟花';
     return;
