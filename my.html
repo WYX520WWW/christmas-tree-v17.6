@@ -457,6 +457,7 @@ let heartSurf = null, heartShell = null, heartShellMat = null;
 const geo = new THREE.BufferGeometry();geo.setAttribute('position',  new THREE.Float32BufferAttribute(posArr, 3));
 geo.setAttribute('aScatter',  new THREE.Float32BufferAttribute(scatterArr, 3));
 geo.setAttribute('aText',     new THREE.Float32BufferAttribute(textArr, 3));
+geo.setAttribute('aTextB',    new THREE.Float32BufferAttribute(textArr, 3));   // 切换形状时用的“上一套”落点
 geo.setAttribute('aTextOn',   new THREE.Float32BufferAttribute(textOnArr, 1));
 geo.setAttribute('aColor',    new THREE.Float32BufferAttribute(colArr, 3));
 geo.setAttribute('aSize',     new THREE.Float32BufferAttribute(sizeArr, 1));
@@ -464,19 +465,42 @@ geo.setAttribute('aDelay',    new THREE.Float32BufferAttribute(delayArr, 1));
 geo.setAttribute('aTwinkle',  new THREE.Float32BufferAttribute(twinkleArr, 1));
 geo.setAttribute('aRole',     new THREE.Float32BufferAttribute(roleArr, 1));
 
-/* 切换粒子要聚成的形状：「3」→ Love You 文字，「4」→ 立体爱心 */
+/* 切换粒子要聚成的形状：「3」→ Love You 文字，「4」→ 立体爱心
+   smooth = true 时从上一个形状直接插值过去，中间不回圣诞树 */
 let currentMorph = 'text';
-function setMorph(kind){
+function setMorph(kind, smooth){
   currentMorph = kind;
   const pos = (kind === 'heart') ? heartArr : textArr;
   const on  = (kind === 'heart') ? heartOnArr : textOnArr;
   const ap  = geo.getAttribute('aText');
   const ao  = geo.getAttribute('aTextOn');
+  const ab  = geo.getAttribute('aTextB');
+
+  if (smooth){
+    ab.array.set(ap.array);            // 记住"现在停在哪"
+    ab.needsUpdate = true;
+    uniforms.uSwitch.value = 1;        // 从旧形状插值到新形状
+    if (kind === 'text') uniforms.uOnFade.value = 0;   // 不在字里的粒子慢慢隐掉，不闪
+  }
   ap.array.set(pos);
   ao.array.set(on);
   ap.needsUpdate = true;
   ao.needsUpdate = true;
   uniforms.uShape.value = (kind === 'heart') ? 1 : 0;
+}
+
+/* 触发一次演出；演出中换手势就直接变形，不回树 */
+function showMorph(kind){
+  if (textShow.t < 0){
+    if (performance.now() - textShow.lastEnd < 4000) return false;
+    setMorph(kind, false);
+    startTextShow();
+    return true;
+  }
+  if (currentMorph === kind) return false;
+  setMorph(kind, true);
+  textShow.t = TEXT_TL.burst + TEXT_TL.form;   // 停在"已经成形"的阶段
+  return true;
 }
 
 const uniforms = {
@@ -488,7 +512,9 @@ const uniforms = {
   uHue:     { value: 0 },      // 换色：色相旋转（弧度）
   uSat:     { value: 1 },      // 换色：饱和度
   uGain:    { value: 1 },      // 换色：亮度
-  uShape:   { value: 0 }       // 0 = 聚成文字，1 = 聚成爱心
+  uShape:   { value: 0 },      // 0 = 聚成文字，1 = 聚成爱心
+  uSwitch:  { value: 0 },      // 形状切换插值：1 = 还用旧落点，0 = 完全用新落点
+  uOnFade:  { value: 1 }       // 换形状时，不在新形状里的粒子渐隐用
 };
 
 const mat = new THREE.ShaderMaterial({
@@ -499,6 +525,7 @@ const mat = new THREE.ShaderMaterial({
   vertexShader: /* glsl */`
     attribute vec3  aScatter;
     attribute vec3  aText;
+    attribute vec3  aTextB;
     attribute float aTextOn;
     attribute vec3  aColor;
     attribute float aSize;
@@ -515,6 +542,8 @@ const mat = new THREE.ShaderMaterial({
     uniform float uSat;
     uniform float uGain;
     uniform float uShape;
+    uniform float uSwitch;
+    uniform float uOnFade;
 
     varying vec3  vColor;
     varying float vAlpha;
@@ -547,7 +576,9 @@ const mat = new THREE.ShaderMaterial({
       // 文字：按每颗粒子的延迟错峰聚成 Love You
       float tt = clamp((uText - aDelay * 0.28) / 0.72, 0.0, 1.0);
       tt = tt * tt * (3.0 - 2.0 * tt) * aTextOn;
-      p = mix(p, aText, tt);
+      // 切换形状时，从上一个落点平滑过渡到新落点（中间不回圣诞树）
+      vec3 tPos = mix(aText, aTextB, uSwitch);
+      p = mix(p, tPos, tt);
       // 成字后轻微呼吸，避免死板
       p += vec3(0.0, sin(uTime * 1.6 + aDelay * 12.0) * 0.012, 0.0) * tt;
 
@@ -559,7 +590,7 @@ const mat = new THREE.ShaderMaterial({
         tw = 0.55 + 0.45 * sin(uTime * 2.4 + aDelay * 22.0);
       }
       // 立体：aText.z 越大表示越靠前（文字约 ±0.3，立体爱心约 ±2.2）
-      float depthK = clamp(aText.z / mix(0.30, 2.20, uShape) * 0.5 + 0.5, 0.0, 1.0);
+      float depthK = clamp(tPos.z / mix(0.30, 2.20, uShape) * 0.5 + 0.5, 0.0, 1.0);
       float textOn = uText * aTextOn;
 
       gl_PointSize = aSize * uPixel * (26.0 / -mv.z) * (0.9 + 0.35 * tw)
@@ -569,8 +600,8 @@ const mat = new THREE.ShaderMaterial({
       vec3 textCol = mix(vec3(1.00, 0.42, 0.48), vec3(1.00, 0.74, 0.34), fract(aDelay * 4.7));
 
       // 比心时：粉到金的渐变，再按“球面法线”打一盏左上方的光，做出圆鼓鼓的立体感
-      float gradK = clamp((aText.y + 2.9) / 7.6, 0.0, 1.0);
-      vec3  rel   = vec3(aText.x / 3.5, (aText.y - 0.95) / 4.0, aText.z / 2.4);
+      float gradK = clamp((tPos.y + 2.9) / 7.6, 0.0, 1.0);
+      vec3  rel   = vec3(tPos.x / 3.5, (tPos.y - 0.95) / 4.0, tPos.z / 2.4);
       vec3  nrm   = normalize(rel + vec3(0.0001));
       float diff  = clamp(dot(nrm, normalize(vec3(-0.45, 0.55, 0.70))), 0.0, 1.0);
       vec3 heartCol = mix(vec3(1.00, 0.40, 0.62), vec3(1.00, 0.86, 0.58), gradK);
@@ -596,7 +627,7 @@ const mat = new THREE.ShaderMaterial({
       // 爱心本身已经很亮，别像文字那样整体压暗，只把暗面收一点
       vColor *= (1.0 - (0.35 - 0.30 * uShape) * textOn);
       vAlpha = (0.5 + 0.5 * tw) * (0.8 - 0.3 * t);
-      vAlpha *= (1.0 - uText * (1.0 - aTextOn));
+      vAlpha *= (1.0 - uText * (1.0 - aTextOn) * uOnFade);
       vAlpha *= (1.0 + textOn * 0.08);
       vAlpha *= mix(1.0, mix(0.72, 1.0, depthK), textOn);
     }
@@ -996,13 +1027,11 @@ addEventListener('keydown', e => {
     spreadTarget = spreadTarget > 0.5 ? 0 : 1;
   }
   if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3'){
-    setMorph('text');
-    startTextShow();
+    showMorph('text');
   }
   if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4'){
     // 键盘 4：等价于「4」手势，聚成一颗粉金爱心
-    setMorph('heart');
-    startTextShow();
+    showMorph('heart');
   }
   if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1'){
     // 键盘 1：等价于「1」手势的快速起转，方便没摄像头时演示
@@ -1437,22 +1466,14 @@ function detectLoop(){
           rotTarget += (0.5 - lm[8].x) * 0.05;
         }
 
-        // 比「3」→ 触发一次 Love You
+        // 比「3」→ Love You；如果正停着爱心，就直接变形过去，不回树
         threeFrames = (fingers === 3) ? threeFrames + 1 : 0;
-        if (threeFrames >= 3 && textShow.t < 0 && now - textShow.lastEnd > 4000){
-          setMorph('text');
-          startTextShow();
-          threeFrames = 0;
-        }
+        if (threeFrames >= 3 && showMorph('text')) threeFrames = 0;
 
-        // 比「4」（四指竖起、拇指收着）→ 聚成一颗立体的粉金爱心
+        // 比「4」（四指竖起、拇指收着）→ 立体粉金爱心；正停着文字时同样直接变形
         const heartPose = ff.index && ff.middle && ff.ring && ff.pinky && !ff.thumb;
         fourFrames = heartPose ? fourFrames + 1 : 0;
-        if (fourFrames >= 3 && textShow.t < 0 && now - textShow.lastEnd > 4000){
-          setMorph('heart');
-          startTextShow();
-          fourFrames = 0;
-        }
+        if (fourFrames >= 3 && showMorph('heart')) fourFrames = 0;
 
         // 画骨骼预览
         drawLandmarks(lm, res.landmarks.length);
@@ -1943,6 +1964,14 @@ function animate(){
     }
   }
   uniforms.uText.value = textMix;
+
+  // 形状切换的插值：新旧落点快速过渡，同时不在新形状里的粒子渐隐
+  if (uniforms.uSwitch.value > 0.001){
+    uniforms.uSwitch.value = Math.max(0, uniforms.uSwitch.value - dt * 3.2);
+  }
+  if (uniforms.uOnFade.value < 1){
+    uniforms.uOnFade.value = Math.min(1, uniforms.uOnFade.value + dt * 2.6);
+  }
 
   // 立体外壳：只在比心时出现，字聚起来的后半段淡入，收回时跟着淡出
   if (heartShellMat){
