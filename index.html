@@ -1029,16 +1029,29 @@ async function enableGesture(){
   const ua = navigator.userAgent || '';
   const inWx = /MicroMessenger|WeChat/i.test(ua);
   const localPage = !/^https?:/i.test(location.href);   // blob: / file: 打开的专属页面
-  const fallbackHTML = localPage
-    ? '<br><a href="' + LOCAL_BASE + '?mine=1" style="color:#ffe1a8">在正式页打开同一棵树 →</a>'
-    : '';
+
+  // 本地页面（blob:）拿不到摄像头时，自动在同一个标签页换成同源的这一棵树，
+  // 不弹链接、不改网站内容，只是让摄像头有个真正的站点可以授权
+  const canMigrate = () => {
+    if (!/^blob:https?:/i.test(location.href)) return false;
+    try {
+      if (sessionStorage.getItem('mine-migrated')) return false;
+      return !!localStorage.getItem('tree-myconf');
+    } catch(_){ return false; }
+  };
+  const migrateNow = () => {
+    try { sessionStorage.setItem('mine-migrated', '1'); } catch(_){}
+    toast('这个浏览器不给本地页面用摄像头，正在换成本机同一个网址打开…<br><small>树、配色、照片都不会变</small>', 2200);
+    setTimeout(() => { location.replace(LOCAL_BASE + '?mine=1'); }, 900);
+  };
+
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
     btnCam.disabled = false;
     btnCam.textContent = '开启手势';
     setCamStat('');
+    if (canMigrate()){ migrateNow(); return; }
     toast(localPage
-      ? '这个浏览器不给本地生成的页面用摄像头。' + fallbackHTML +
-        '<br><small>上面那个链接是同一棵树，只是走正式网址，摄像头就能用。</small>'
+      ? '这个页面是本机文件打开的，手机不允许它用摄像头。<br><small>回到 wyx520www.github.io 这个网址里点「保存」，从新打开的页面开手势就可以了。</small>'
       : '这个浏览器不允许网页调用摄像头。<br><small>请用系统自带的 Safari / Chrome 打开这个网址；如果在微信里，点右上角「···」→ 在浏览器打开。</small>', 12000);
     return;
   }
@@ -1068,11 +1081,12 @@ async function enableGesture(){
     const msg = String(camErr && camErr.message || camErr);
     const denied = /NotAllowed|Permission|denied/i.test(msg);
     const noCam  = /NotFound|DevicesNotFound|no camera/i.test(msg);
+    if (canMigrate()){ migrateNow(); return; }
     toast(
       (denied ? '摄像头权限被拒绝了。' : noCam ? '没找到摄像头。' : '摄像头打不开。') +
       '<br><small>' + msg.slice(0, 100) + '</small>' +
       '<br><small>' + (localPage
-        ? '本地生成的页面常被手机拦住摄像头。' + fallbackHTML
+        ? '本地生成的页面常被手机拦住摄像头。'
         : '已切到触摸模式：拖动旋转、点击放烟花。') + '</small>',
       12000
     );
@@ -1516,6 +1530,7 @@ async function buildMyPage(nameIn){
   if (!src) throw new Error('拿不到页面源码，检查一下网络');
 
   const conf = {
+    name: myName,                                             // 这份网页的名字（浏览器标签上显示）
     title: titleEl.textContent.trim() || 'Merry Christmas',   // 页面大标题保持原样
     palette: palIndex,
     photos: photos.map(p => p.raw).filter(Boolean),
@@ -1550,13 +1565,22 @@ async function saveMyPage(nameIn){
     const blob = new Blob([src], { type: 'text/html;charset=utf-8' });
     const url  = URL.createObjectURL(blob);
 
+    // 先把配置存进浏览器（同源），iOS 上直接走「同源页面」这条路，摄像头才给权限
+    try { localStorage.setItem('tree-fname', nameIn || ''); } catch(_){}
+    try { localStorage.setItem('tree-myconf', JSON.stringify(conf)); } catch(_){}
+    try { sessionStorage.removeItem('mine-migrated'); } catch(_){}
+
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const openUrl = isIOS ? (LOCAL_BASE + '?mine=1') : url;
+
     // 1) 打开新网页（优先用之前预开的小窗，避免被拦）
     let opened = false;
     if (pendingWin && !pendingWin.closed){
-      try { pendingWin.location.href = url; opened = true; } catch(_){}
+      try { pendingWin.location.href = openUrl; opened = true; } catch(_){}
     }
     if (!opened){
-      const w = window.open(url, '_blank');
+      const w = window.open(openUrl, '_blank');
       opened = !!w;
     }
 
@@ -1569,13 +1593,10 @@ async function saveMyPage(nameIn){
     a.remove();
     setTimeout(() => { if (!opened) URL.revokeObjectURL(url); }, 60000);
 
-    try { localStorage.setItem('tree-fname', nameIn || ''); } catch(_){}
-    try { localStorage.setItem('tree-myconf', JSON.stringify(conf)); } catch(_){}
-
     toast((opened ? '新网页已经打开了：<b>' : '已生成新网页：<b>') + esc(name) + '</b><br><small>' +
           (conf.photos.length ? '照片和配色都带过去了，共 ' + conf.photos.length + ' 张。' : '配色都带过去了。') +
           (opened ? '' : '（浏览器拦了新标签页，文件已下载到本地，双击就能打开）') +
-          '同一份文件也下载到本地了；想让它变成永久网址，把这个文件发给我，我传到你的仓库里，首页仍然不变。</small>', 12000);
+          '点它下面的「开启手势」就能用手势。</small>', 12000);
   } catch (e){
     toast('保存失败：' + esc(String(e && e.message || e).slice(0, 80)) +
           '<br><small>请确认是在 wyx520www.github.io 这个网址里点的保存。</small>', 9000);
@@ -1622,6 +1643,7 @@ function applyConf(MY){
     titleEl.textContent = MY.title;
     document.title = MY.title + ' · 手势交互圣诞树';
   }
+  if (MY.name) document.title = MY.name + ' · 手势交互圣诞树';
   if (typeof MY.palette === 'number'){
     applyPalette(MY.palette, true);
     uniforms.uHue.value  = palTarget.hue;
