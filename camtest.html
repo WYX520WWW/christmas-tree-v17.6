@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>摄像头检测</title>
+<style>
+  html,body{margin:0;padding:0;background:#0b0b12;color:#eaeaf2;font:16px/1.7 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;}
+  .wrap{padding:16px 14px 60px;}
+  h1{font-size:18px;margin:4px 0 14px;}
+  .card{background:#15151f;border:1px solid #2a2a3a;border-radius:14px;padding:12px 14px;margin:10px 0;}
+  .k{color:#8b8ba3;font-size:13px;}
+  .v{font-size:14px;word-break:break-all;}
+  button{width:100%;padding:14px;margin:8px 0;border:0;border-radius:12px;font-size:16px;
+    background:#ffd76a;color:#241c00;font-weight:600;}
+  button.alt{background:#3a3a52;color:#eaeaf2;}
+  #out{white-space:pre-wrap;font-size:14px;line-height:1.65;}
+  .ok{color:#6ee7a8;} .bad{color:#ff8a8a;} .wait{color:#ffd76a;}
+  video{width:120px;height:90px;background:#000;border-radius:8px;margin-top:8px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>摄像头检测（把结果截图发我就行）</h1>
+
+  <div class="card">
+    <div class="k">页面地址类型</div><div class="v" id="proto">…</div>
+    <div class="k">安全上下文 secureContext</div><div class="v" id="secure">…</div>
+    <div class="k">mediaDevices</div><div class="v" id="md">…</div>
+    <div class="k">UA</div><div class="v" id="ua">…</div>
+  </div>
+
+  <button id="b1">① 在本页测摄像头</button>
+  <button id="b2" class="alt">② 生成一个「本地页面」再测（就是保存出来的那种）</button>
+
+  <div class="card"><div id="out">点上面的按钮开始。</div></div>
+</div>
+
+<script>
+const out = document.getElementById('out');
+const log = (s, cls) => {
+  const d = document.createElement('div');
+  if (cls) d.className = cls;
+  d.textContent = s;
+  out.appendChild(d);
+};
+const clear = () => { out.innerHTML = ''; };
+
+document.getElementById('proto').textContent = location.protocol + (location.href.slice(0, 40) + '…');
+document.getElementById('secure').textContent = String(window.isSecureContext);
+document.getElementById('md').textContent = (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia) || '不存在';
+document.getElementById('ua').textContent = navigator.userAgent;
+
+async function testCam(label){
+  clear();
+  log(label, 'wait');
+  log('1) 权限状态查询…');
+  try {
+    if (navigator.permissions && navigator.permissions.query){
+      const st = await Promise.race([
+        navigator.permissions.query({name:'camera'}),
+        new Promise((_,rej)=>setTimeout(()=>rej(new Error('查询超时')), 2500))
+      ]);
+      log('   camera 权限状态：' + st.state, 'ok');
+      st.onchange = () => log('   （状态变化：' + st.state + '）', 'ok');
+    } else {
+      log('   浏览器不支持 permissions 查询');
+    }
+  } catch(e){
+    log('   查询失败：' + (e && e.message || e), 'bad');
+  }
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    log('结果：这个页面拿不到 mediaDevices，摄像头功能直接被禁用了。', 'bad');
+    return;
+  }
+
+  log('2) 调用摄像头（最多等 10 秒）…');
+  const t0 = Date.now();
+  let stream = null;
+  try {
+    stream = await Promise.race([
+      navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}, audio:false}),
+      new Promise((_,rej)=>setTimeout(()=>rej(new Error('__timeout__')), 10000))
+    ]);
+    const el = Date.now() - t0;
+    log('   成功，用时 ' + el + 'ms', 'ok');
+    const v = document.createElement('video');
+    v.autoplay = true; v.muted = true; v.playsInline = true;
+    v.srcObject = stream;
+    document.querySelector('.wrap').appendChild(v);
+    const tr = stream.getVideoTracks()[0];
+    log('   分辨率：' + (tr.getSettings ? JSON.stringify(tr.getSettings()) : '未知'), 'ok');
+    log('结论：本页可以开摄像头 ✅', 'ok');
+  } catch(e){
+    const msg = String(e && e.message || e);
+    if (msg === '__timeout__'){
+      log('   10 秒没有任何回应（就是录屏里那种一直"加载中"的情况）', 'bad');
+      log('结论：浏览器让请求一直悬着，既不给权限也不报错 ❌', 'bad');
+    } else {
+      log('   出错：' + (e && e.name) + ' / ' + msg, 'bad');
+      log('结论：本页被拦 ❌', 'bad');
+    }
+  }
+}
+
+document.getElementById('b1').onclick = () => testCam('【本页测试】');
+
+document.getElementById('b2').onclick = async () => {
+  const src = await fetch(location.href).then(r=>r.text()).catch(()=>null);
+  const html = src || ('<!DOCTYPE html><meta charset="utf-8"><body style="background:#111;color:#fff;font:16px sans-serif;padding:16px">'
+    + '<div id="out"></div><script>'
+    + 'const out=document.getElementById("out");const log=(s)=>out.appendChild(Object.assign(document.createElement("div"),{textContent:s}));'
+    + 'log("协议："+location.protocol);log("secureContext："+window.isSecureContext);log("mediaDevices："+!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia));'
+    + 'if(!navigator.mediaDevices){log("结论：没有 mediaDevices ❌");}else{'
+    + 'log("调用摄像头，最多等10秒…");const t0=Date.now();'
+    + 'Promise.race([navigator.mediaDevices.getUserMedia({video:true,audio:false}),new Promise((_,r)=>setTimeout(()=>r(new Error("__timeout__")),10000))])'
+    + '.then(s=>{log("成功 "+(Date.now()-t0)+"ms ✅");const v=document.createElement("video");v.autoplay=true;v.muted=true;v.playsInline=true;v.style.width="120px";v.srcObject=s;out.appendChild(v);})'
+    + '.catch(e=>log("失败："+(e&&e.message||e)+" ❌"));}}'
+    + '<\/script>');
+  const url = URL.createObjectURL(new Blob([html], {type:'text/html'}));
+  window.open(url, '_blank');
+  clear();
+  log('已在新标签打开「本地页面版」检测。');
+  log('到新标签里点一下那个页面的按钮（如果没自动开始），把结果截图。');
+  log('注意：有些浏览器会把这个新标签藏在标签列表里。');
+};
+</script>
+</body>
+</html>
