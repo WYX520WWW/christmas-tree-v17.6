@@ -1569,13 +1569,13 @@ function shrinkPhoto(dataUrl){
     const img = new Image();
     img.onload = () => {
       try {
-        const k = 150 / Math.max(img.width || 1, img.height || 1);
+        const k = 100 / Math.max(img.width || 1, img.height || 1);
         const w = Math.max(1, Math.round((img.width || 1) * Math.min(1, k)));
         const h = Math.max(1, Math.round((img.height || 1) * Math.min(1, k)));
         const c = document.createElement('canvas');
         c.width = w; c.height = h;
         c.getContext('2d').drawImage(img, 0, 0, w, h);
-        res(c.toDataURL('image/jpeg', 0.55));
+        res(c.toDataURL('image/jpeg', 0.45));
       } catch(_){ res(dataUrl); }
     };
     img.onerror = () => res(dataUrl);
@@ -1606,9 +1606,9 @@ async function saveMyPage(nameIn){
     const page = /^https?:/i.test(LOCAL_BASE) ? (LOCAL_BASE + MY_PAGE) : SITE_URL;
     let link = page + '#c=' + encConf(conf);
 
-    // 链接太长聊天软件会吞掉，超过 4000 字符就把照片去掉，保证一定发得出去
+    // 链接太长聊天软件会吞掉，超过 14000 字符就把照片去掉，保证一定发得出去
     let droppedPhotos = false;
-    if (link.length > 4000 && conf.photos.length){
+    if (link.length > 14000 && conf.photos.length){
       droppedPhotos = true;
       conf.photos = [];
       try { localStorage.setItem('tree-myconf', JSON.stringify({
