@@ -448,7 +448,7 @@ const heartOnArr = new Float32Array(count);
     heartArr[i*3+1]   = dz * rr * k + cy + rnd(-0.012, 0.012);   // 公式里的 z 朝上，换成屏幕的 y
     heartArr[i*3+2]   = dy * rr * k;
     // 只用一部分粒子拼心，其余散掉，避免光点糊成一片
-    heartOnArr[i]     = Math.random() < 0.72 ? 1 : 0;
+    heartOnArr[i]     = Math.random() < 0.84 ? 1 : 0;
   }
 })();
 
