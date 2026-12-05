@@ -134,8 +134,8 @@
 
 <div class="dlg" id="saveDlg">
   <div class="dlg-card">
-    <h3>给你的新网站起个名字</h3>
-    <p>这个名字会做成页面大标题，也是下载出来的文件名</p>
+    <h3>给你的页面起个文件名</h3>
+    <p>只改文件名，页面上的大标题还是「Merry Christmas」</p>
     <input id="saveName" maxlength="24" placeholder="例如：可可的圣诞树" autocomplete="off" spellcheck="false">
     <div class="dlg-row">
       <button class="btn ghost" id="saveCancel">取消</button>
@@ -1495,9 +1495,9 @@ async function saveMyPage(nameIn){
     let src = await res.text();
     if (src.length < 2000) throw new Error('拿到的页面内容不完整');
 
-    const myName = String(nameIn || '').replace(/\s+/g, ' ').trim().slice(0, 24) || DEFAULT_TITLE;
+    const myName = String(nameIn || '').replace(/\s+/g, ' ').trim().slice(0, 24) || 'my-christmas';
     const conf = {
-      title: myName,
+      title: titleEl.textContent.trim() || DEFAULT_TITLE,   // 页面大标题保持原样，只有文件名用你起的名字
       palette: palIndex,
       photos: photos.map(p => p.raw).filter(Boolean)
     };
@@ -1528,9 +1528,10 @@ async function saveMyPage(nameIn){
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 6000);
+    try { localStorage.setItem('tree-fname', myName); } catch(_){}
 
-    toast('已保存为 <b>' + esc(name) + '</b><br><small>照片和配色都写进这个文件了，' +
-          (conf.photos.length ? '共 ' + conf.photos.length + ' 张。' : '') +
+    toast('已保存为 <b>' + esc(name) + '</b><br><small>页面上的「Merry Christmas」保持不变，改的只是文件名。' +
+          (conf.photos.length ? '照片和配色都写进去了，共 ' + conf.photos.length + ' 张。' : '照片和配色都写进去了。') +
           '想让它变成正式网址，把这个文件发给我，我传到你的仓库里；原来的首页一个字都不动。</small>', 11000);
   } catch (e){
     toast('保存失败：' + esc(String(e && e.message || e).slice(0, 80)) +
@@ -1546,7 +1547,9 @@ const saveName = document.getElementById('saveName');
 const saveOk   = document.getElementById('saveOk');
 
 function openSaveDialog(){
-  saveName.value = titleEl.textContent.trim() || DEFAULT_TITLE;
+  let last = '';
+  try { last = localStorage.getItem('tree-fname') || ''; } catch(_){}
+  saveName.value = last || '我的圣诞树';
   saveDlg.classList.add('show');
   setTimeout(() => { saveName.focus(); saveName.select(); }, 60);
 }
