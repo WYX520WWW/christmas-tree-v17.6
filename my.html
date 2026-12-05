@@ -448,7 +448,8 @@ let heartSurf = null, heartShell = null, heartShellMat = null;
     heartArr[i*3]     = dx * rr * k + rnd(-0.012, 0.012);
     heartArr[i*3+1]   = dz * rr * k + cy + rnd(-0.012, 0.012);   // 公式里的 z 朝上，换成屏幕的 y
     heartArr[i*3+2]   = dy * rr * k;
-    heartOnArr[i]     = 1;
+    // 只用一部分粒子拼心，其余散掉，避免光点糊成一片
+    heartOnArr[i]     = Math.random() < 0.5 ? 1 : 0;
   }
 
   heartSurf = { radiusAt, k, cy };
@@ -480,7 +481,7 @@ function setMorph(kind, smooth){
     ab.array.set(ap.array);            // 记住"现在停在哪"
     ab.needsUpdate = true;
     uniforms.uSwitch.value = 1;        // 从旧形状插值到新形状
-    if (kind === 'text') uniforms.uOnFade.value = 0;   // 不在字里的粒子慢慢隐掉，不闪
+    uniforms.uOnFade.value = 0;        // 不在新形状里的粒子慢慢隐掉，不闪
   }
   ap.array.set(pos);
   ao.array.set(on);
@@ -594,7 +595,8 @@ const mat = new THREE.ShaderMaterial({
       float textOn = uText * aTextOn;
 
       gl_PointSize = aSize * uPixel * (26.0 / -mv.z) * (0.9 + 0.35 * tw)
-                   * (1.0 + textOn * (0.10 + 0.26 * depthK));
+                   * (1.0 + textOn * (0.10 + 0.26 * depthK))
+                   * (1.0 - 0.24 * uShape * textOn);
 
       // 成字时：参与的粒子转成粉色，背面那层压暗形成厚度
       vec3 textCol = mix(vec3(1.00, 0.42, 0.48), vec3(1.00, 0.74, 0.34), fract(aDelay * 4.7));
@@ -627,6 +629,7 @@ const mat = new THREE.ShaderMaterial({
       // 爱心本身已经很亮，别像文字那样整体压暗，只把暗面收一点
       vColor *= (1.0 - (0.35 - 0.30 * uShape) * textOn);
       vAlpha = (0.5 + 0.5 * tw) * (0.8 - 0.3 * t);
+      vAlpha *= mix(1.0, 0.74, uShape * textOn);          // 爱心别太实，留点空气
       vAlpha *= (1.0 - uText * (1.0 - aTextOn) * uOnFade);
       vAlpha *= (1.0 + textOn * 0.08);
       vAlpha *= mix(1.0, mix(0.72, 1.0, depthK), textOn);
@@ -687,8 +690,8 @@ world.add(tree);
     const nx = nAttr.getX(i), ny = nAttr.getY(i), nz = nAttr.getZ(i);
     const diff = Math.max(0, nx * L.x + ny * L.y + nz * L.z);
     const gradK = Math.min(1, Math.max(0, (y + 2.0) / 6.2));
-    const c = new THREE.Color(1.0, 0.40, 0.62).lerp(new THREE.Color(1.0, 0.84, 0.50), gradK);
-    c.multiplyScalar(0.18 + 0.88 * diff);
+    const c = new THREE.Color(1.0, 0.34, 0.60).lerp(new THREE.Color(1.0, 0.80, 0.44), gradK);
+    c.multiplyScalar(0.20 + 0.92 * diff);
     const fres = Math.pow(1 - Math.max(0, nz), 2.2);
     c.r += 0.26 * fres; c.g += 0.13 * fres; c.b += 0.20 * fres;
     const sp = Math.pow(diff, 22) * 0.16;
@@ -1975,7 +1978,7 @@ function animate(){
 
   // 立体外壳：只在比心时出现，字聚起来的后半段淡入，收回时跟着淡出
   if (heartShellMat){
-    const want = (currentMorph === 'heart') ? Math.max(0, Math.min(1, (textMix - 0.55) / 0.45)) * 0.9 : 0;
+    const want = (currentMorph === 'heart') ? Math.max(0, Math.min(1, (textMix - 0.55) / 0.45)) * 0.78 : 0;
     heartShellMat.opacity += (want - heartShellMat.opacity) * Math.min(1, dt * 6);
     heartShell.visible = heartShellMat.opacity > 0.01;
     const breath = 1 + Math.sin(t * 1.4) * 0.012;
