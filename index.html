@@ -1086,13 +1086,13 @@ async function enableGesture(){
     try {
       stream = await withTimeout(navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
-      }), 9000, '摄像头一直没有响应');
+      }), 7000, '摄像头一直没有响应');
     } catch (e0){
       if (/一直没有响应/.test(String(e0 && e0.message || e0))) throw e0;
       // 部分安卓机不支持 facingMode 约束，退一步再要一次
       stream = await withTimeout(
         navigator.mediaDevices.getUserMedia({ video: true, audio: false }),
-        9000, '摄像头一直没有响应'
+        7000, '摄像头一直没有响应'
       );
     }
     camStream = stream;
@@ -1109,12 +1109,14 @@ async function enableGesture(){
     const stuck  = /没有响应/.test(msg);
     if (canMigrate()){ migrateNow(); return; }
     toast(
-      (denied ? '摄像头权限被拒绝了。' : noCam ? '没找到摄像头。' : stuck ? '浏览器一直没弹摄像头授权。' : '摄像头打不开。') +
-      '<br><small>' + (stuck ? '换成本机默认浏览器（Chrome / Safari / 手机自带浏览器）打开这个网址再试一次。' : msg.slice(0, 100)) + '</small>' +
+      (denied ? '摄像头权限被拒绝了。' : noCam ? '没找到摄像头。' : stuck ? '浏览器没有把摄像头交给网页。' : '摄像头打不开。') +
+      '<br><small>' + (stuck || denied
+        ? '① 手机设置 → 应用 → 找到你现在用的浏览器 → 权限 → 相机：改成「允许」<br>② 还不行就换 Chrome / Edge 打开这个网址'
+        : msg.slice(0, 100)) + '</small>' +
       '<br><small>' + (localPage
-        ? '本地生成的页面常被手机拦住摄像头。'
-        : '也可以先用触摸模式：拖动旋转、点击放烟花。') + '</small>',
-      12000
+        ? '这个浏览器对本地页面更严格，建议直接用上面第 ① 步。'
+        : '换好后回到这个页面，再点「开启手势」就行。') + '</small>',
+      15000
     );
     hintEl.innerHTML = '拖动旋转 · 滚轮缩放 · 点击夜空放烟花';
     return;
