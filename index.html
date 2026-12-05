@@ -58,6 +58,24 @@
   .boot.warn{background:rgba(44,14,20,.94);border-color:rgba(255,120,120,.45);color:#ffdada}
   .boot a{color:#ffe1a8}
 
+  /* 保存时给新页面起名的弹窗 */
+  .dlg{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;
+       background:rgba(3,6,14,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  .dlg.show{display:flex}
+  .dlg-card{width:min(88vw,380px);padding:22px 22px 18px;border-radius:18px;text-align:center;
+            background:rgba(12,18,34,.96);border:1px solid rgba(255,225,168,.22);
+            box-shadow:0 20px 60px rgba(0,0,0,.55)}
+  .dlg-card h3{margin:0 0 6px;font-size:15px;font-weight:500;color:#ffe9b8;letter-spacing:.06em}
+  .dlg-card p{margin:0 0 14px;font-size:11.5px;line-height:1.6;color:#8fa4c8}
+  .dlg-card input{width:100%;box-sizing:border-box;padding:11px 13px;border-radius:10px;
+                  border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);
+                  color:#fff;font-size:14px;outline:none;font-family:inherit}
+  .dlg-card input:focus{border-color:rgba(255,225,168,.6)}
+  .dlg-row{display:flex;gap:10px;margin-top:16px}
+  .dlg-row .btn{flex:1}
+  .btn.ghost{background:transparent;color:#9fb4d8}
+  body.stealth .dlg{display:none !important}
+
   /* 隐藏模式：界面全部淡出，只剩树（3 秒内任意点屏幕 3 下恢复） */
   .dock,#hint,#cam,.pcap,.toast,.head p{transition:opacity .45s}
   body.stealth .dock,
@@ -84,7 +102,7 @@
 <div class="boot" id="boot">正在载入圣诞树…</div>
 
 <div class="head">
-  <h1>Merry Christmas</h1>
+  <h1 id="title">Merry Christmas</h1>
   <p>GESTURE · PARTICLE TREE</p>
 </div>
 
@@ -105,12 +123,25 @@
   <button class="btn" id="btnAddPhoto" style="display:none" title="再挂几张，不替换已挂的照片">＋</button>
   <button class="btn" id="btnPick" title="选择本机音乐文件，仅本地播放，不会上传">换歌</button>
   <button class="btn" id="btnMusic">音乐</button>
+  <button class="btn mini" id="btnSave" title="起个名字，生成一份属于你自己的新页面">保存</button>
   <button class="btn mini" id="btnHide" title="藏起所有按钮，只留圣诞树">隐藏</button>
 </div>
 <input id="fileAudio" type="file" accept="audio/*" style="display:none">
 <input id="filePhoto" type="file" accept="image/*" multiple style="display:none">
 
 <div class="toast" id="toast"></div>
+
+<div class="dlg" id="saveDlg">
+  <div class="dlg-card">
+    <h3>给你的新网页起个名字</h3>
+    <p>保存后会打开一个属于你的新网页，这个名字就是它的文件名<br>页面上的「Merry Christmas」保持不变</p>
+    <input id="saveName" maxlength="24" placeholder="例如：可可的圣诞树" autocomplete="off" spellcheck="false">
+    <div class="dlg-row">
+      <button class="btn ghost" id="saveCancel">取消</button>
+      <button class="btn" id="saveOk">保存并打开</button>
+    </div>
+  </div>
+</div>
 
 <script>
 // 启动兜底：模块加载失败或浏览器太旧时给出可读提示，而不是一直白屏
@@ -521,10 +552,17 @@ function photoHome(){
 
 function addPhoto(file){
   if (photos.length >= MAX_PHOTOS) return;
-  const url = URL.createObjectURL(file);
+  loadPhoto(URL.createObjectURL(file), true);
+}
+function addPhotoFromSrc(src){
+  if (photos.length >= MAX_PHOTOS) return;
+  loadPhoto(src, false);
+}
+
+function loadPhoto(src, revoke){
   const img = new Image();
   // 先占位记录，尺寸和照片数立刻生效，贴图加载完成后再补 sprite
-  const rec = { spr: null, home: photoHome(), k: 0, aspect: 1 };
+  const rec = { spr: null, home: photoHome(), k: 0, aspect: 1, raw: null };
   photos.push(rec);
   img.onload = () => {
     // 画成带圆角和细边框的小相框，挂在树上更像挂饰
@@ -556,6 +594,16 @@ function addPhoto(file){
     g.stroke();
     g.restore();
 
+    // 另存一份不带相框的小图，「保存」时写进新页面用
+    try {
+      const rw = aspect >= 1 ? 480 : Math.round(480 * aspect);
+      const rh = aspect >= 1 ? Math.round(480 / aspect) : 480;
+      const rc = document.createElement('canvas');
+      rc.width = rw; rc.height = rh;
+      rc.getContext('2d').drawImage(img, 0, 0, rw, rh);
+      rec.raw = rc.toDataURL('image/jpeg', 0.82);
+    } catch(_){}
+
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
@@ -568,15 +616,15 @@ function addPhoto(file){
 
     rec.spr = spr;
     rec.aspect = aspect;
-    URL.revokeObjectURL(url);
+    if (revoke) URL.revokeObjectURL(src);
   };
   img.onerror = () => {
     const i = photos.indexOf(rec);
     if (i >= 0) photos.splice(i, 1);
-    URL.revokeObjectURL(url);
+    if (revoke) URL.revokeObjectURL(src);
     toast('有一张照片读不出来，换一张试试', 3000);
   };
-  img.src = url;
+  img.src = src;
 }
 
 function clearPhotos(){
@@ -1415,6 +1463,153 @@ btnColor.addEventListener('click', () => applyPalette(palIndex + 1));
     uniforms.uHue.value  = palTarget.hue;    // 首屏直接到位，不要缓动
     uniforms.uSat.value  = palTarget.sat;
     uniforms.uGain.value = palTarget.gain;
+  }
+})();
+
+/* ---------- 保存：起个名字 → 生成并打开一份属于你自己的新网页 ---------- */
+const titleEl  = document.getElementById('title');
+const btnSave  = document.getElementById('btnSave');
+const saveDlg  = document.getElementById('saveDlg');
+const saveName = document.getElementById('saveName');
+const saveOk   = document.getElementById('saveOk');
+const SITE_URL = 'https://wyx520www.github.io/christmas-tree-v17.6/index.html';
+let pendingWin = null;          // 保存时先开的新窗口，免得被浏览器拦成弹窗
+
+async function buildMyPage(nameIn){
+  const myName = String(nameIn || '').replace(/\s+/g, ' ').trim().slice(0, 24) || 'my-christmas';
+
+  // 取一份当前页面源码：优先自己，其次上次保存时的来源页，最后线上原版
+  let src = '';
+  let srcBase = '';
+  const own = location.href.split('#')[0].split('?')[0];
+  const cands = [own, window.__MY_BASE || '', SITE_URL];
+  for (const b of cands){
+    if (!b || !/^https?:/i.test(b)) continue;
+    try {
+      const res = await fetch(b + '?save=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) continue;
+      const t = await res.text();
+      if (t.length > 2000 && t.includes('</head>')){ src = t; srcBase = b.split('?')[0]; break; }
+    } catch(_){}
+  }
+  if (!src) throw new Error('拿不到页面源码，检查一下网络');
+
+  const conf = {
+    title: titleEl.textContent.trim() || 'Merry Christmas',   // 页面大标题保持原样
+    palette: palIndex,
+    photos: photos.map(p => p.raw).filter(Boolean),
+    base: srcBase                                             // 便于这份新页面以后继续保存
+  };
+
+  // 先清掉 <head> 里的旧配置（只动 head，不碰正文脚本），反复保存不会越存越大
+  let headEnd = src.indexOf('</head>');
+  if (headEnd > 0){
+    let at = src.indexOf('<script>window.__MY_CONF={');
+    while (at >= 0 && at < headEnd){
+      const close = src.indexOf('<\/script>', at);
+      if (close < 0) break;
+      src = src.slice(0, at) + src.slice(close + 9);
+      headEnd = src.indexOf('</head>');
+      at = src.indexOf('<script>window.__MY_CONF={');
+    }
+  }
+  const inject = '<script>window.__MY_CONF=' +
+    JSON.stringify(conf).replace(/<\//g, '<\\/') + ';<\/script>';
+  src = src.replace('</head>', inject + '</head>');
+
+  return { src, conf, name: (myName.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'my-christmas') + '.html' };
+}
+
+async function saveMyPage(nameIn){
+  const old = btnSave.textContent;
+  btnSave.disabled = true;
+  btnSave.textContent = '保存中…';
+  try {
+    const { src, conf, name } = await buildMyPage(nameIn);
+    const blob = new Blob([src], { type: 'text/html;charset=utf-8' });
+    const url  = URL.createObjectURL(blob);
+
+    // 1) 打开新网页（优先用之前预开的小窗，避免被拦）
+    let opened = false;
+    if (pendingWin && !pendingWin.closed){
+      try { pendingWin.location.href = url; opened = true; } catch(_){}
+    }
+    if (!opened){
+      const w = window.open(url, '_blank');
+      opened = !!w;
+    }
+
+    // 2) 同时下载一份文件，方便以后变成永久网址
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { if (!opened) URL.revokeObjectURL(url); }, 60000);
+
+    try { localStorage.setItem('tree-fname', nameIn || ''); } catch(_){}
+
+    toast((opened ? '新网页已经打开了：<b>' : '已生成新网页：<b>') + esc(name) + '</b><br><small>' +
+          (conf.photos.length ? '照片和配色都带过去了，共 ' + conf.photos.length + ' 张。' : '配色都带过去了。') +
+          (opened ? '' : '（浏览器拦了新标签页，文件已下载到本地，双击就能打开）') +
+          '同一份文件也下载到本地了；想让它变成永久网址，把这个文件发给我，我传到你的仓库里，首页仍然不变。</small>', 12000);
+  } catch (e){
+    toast('保存失败：' + esc(String(e && e.message || e).slice(0, 80)) +
+          '<br><small>请确认是在 wyx520www.github.io 这个网址里点的保存。</small>', 9000);
+  } finally {
+    btnSave.disabled = false;
+    btnSave.textContent = old;
+  }
+}
+
+function openSaveDialog(){
+  let last = '';
+  try { last = localStorage.getItem('tree-fname') || ''; } catch(_){}
+  saveName.value = (last || '我的圣诞树').replace(/\.html$/i, '');
+  saveDlg.classList.add('show');
+  setTimeout(() => { saveName.focus(); saveName.select(); }, 60);
+}
+function closeSaveDialog(){ saveDlg.classList.remove('show'); }
+
+btnSave.addEventListener('click', () => {
+  pendingWin = window.open('', '_blank');      // 顺手先占个新标签页
+  openSaveDialog();
+});
+saveOk.addEventListener('click', () => {
+  const v = saveName.value.trim();
+  if (!v){ saveName.focus(); return; }
+  closeSaveDialog();
+  saveMyPage(v);
+});
+document.getElementById('saveCancel').addEventListener('click', () => {
+  if (pendingWin && !pendingWin.closed) pendingWin.close();
+  closeSaveDialog();
+});
+saveDlg.addEventListener('click', e => { if (e.target === saveDlg) closeSaveDialog(); });
+saveName.addEventListener('keydown', e => {
+  if (e.key === 'Enter'){ e.preventDefault(); saveOk.click(); }
+  if (e.key === 'Escape'){ e.preventDefault(); closeSaveDialog(); }
+});
+
+/* ---------- 打开「我的版本」时套用内置配置 ---------- */
+(function applyMyConf(){
+  const MY = window.__MY_CONF;
+  if (!MY) return;
+  if (MY.base) window.__MY_BASE = MY.base;
+  if (MY.title){
+    titleEl.textContent = MY.title;
+    document.title = MY.title + ' · 手势交互圣诞树';
+  }
+  if (typeof MY.palette === 'number'){
+    applyPalette(MY.palette, true);
+    uniforms.uHue.value  = palTarget.hue;
+    uniforms.uSat.value  = palTarget.sat;
+    uniforms.uGain.value = palTarget.gain;
+  }
+  if (Array.isArray(MY.photos) && MY.photos.length){
+    MY.photos.forEach(addPhotoFromSrc);
+    refreshPhotoBtn();
   }
 })();
 
