@@ -17,6 +17,12 @@
            font-family:"Songti SC","Times New Roman",serif;
            color:#ffe9b8;text-shadow:0 0 26px rgba(255,214,140,.45),0 0 70px rgba(255,190,90,.22)}
   .head p{margin-top:10px;font-size:clamp(10px,1.05vw,13px);letter-spacing:.34em;color:#8fa4c8;text-transform:uppercase}
+  #title{pointer-events:auto;cursor:text;outline:none;border-bottom:1px dashed transparent;
+         transition:border-color .25s;display:inline-block;max-width:90vw;
+         overflow-wrap:anywhere;word-break:break-word;line-height:1.28}
+  #title:hover{border-bottom-color:rgba(255,255,255,.22)}
+  #title:focus{border-bottom-color:rgba(255,225,168,.55)}
+  body.stealth #title{pointer-events:none}
   .hint{position:fixed;left:0;right:0;bottom:max(18px,3vh);text-align:center;z-index:5;
         font-size:clamp(11px,1.15vw,14px);color:#8fa4c8;letter-spacing:.08em;transition:opacity .5s}
   .hint b{color:#ffe1a8;font-weight:500}
@@ -84,7 +90,7 @@
 <div class="boot" id="boot">正在载入圣诞树…</div>
 
 <div class="head">
-  <h1>Merry Christmas</h1>
+  <h1 id="title" title="点一下可以改名字">Merry Christmas</h1>
   <p>GESTURE · PARTICLE TREE</p>
 </div>
 
@@ -105,6 +111,7 @@
   <button class="btn" id="btnAddPhoto" style="display:none" title="再挂几张，不替换已挂的照片">＋</button>
   <button class="btn" id="btnPick" title="选择本机音乐文件，仅本地播放，不会上传">换歌</button>
   <button class="btn" id="btnMusic">音乐</button>
+  <button class="btn mini" id="btnSave" title="把当前的名字/配色/照片一起保存成一份属于你自己的页面">保存</button>
   <button class="btn mini" id="btnHide" title="藏起所有按钮，只留圣诞树">隐藏</button>
 </div>
 <input id="fileAudio" type="file" accept="audio/*" style="display:none">
@@ -521,10 +528,19 @@ function photoHome(){
 
 function addPhoto(file){
   if (photos.length >= MAX_PHOTOS) return;
-  const url = URL.createObjectURL(file);
+  loadPhoto(URL.createObjectURL(file), true);
+}
+
+// 来自「保存」写入的内置配置（data URL），或从浏览器缓存恢复
+function addPhotoFromSrc(src){
+  if (photos.length >= MAX_PHOTOS) return;
+  loadPhoto(src, false);
+}
+
+function loadPhoto(src, revoke){
   const img = new Image();
   // 先占位记录，尺寸和照片数立刻生效，贴图加载完成后再补 sprite
-  const rec = { spr: null, home: photoHome(), k: 0, aspect: 1 };
+  const rec = { spr: null, home: photoHome(), k: 0, aspect: 1, raw: null };
   photos.push(rec);
   img.onload = () => {
     // 画成带圆角和细边框的小相框，挂在树上更像挂饰
@@ -556,6 +572,16 @@ function addPhoto(file){
     g.stroke();
     g.restore();
 
+    // 另存一份不带相框的小图，「保存」时写进新页面用
+    try {
+      const rw = aspect >= 1 ? 480 : Math.round(480 * aspect);
+      const rh = aspect >= 1 ? Math.round(480 / aspect) : 480;
+      const rc = document.createElement('canvas');
+      rc.width = rw; rc.height = rh;
+      rc.getContext('2d').drawImage(img, 0, 0, rw, rh);
+      rec.raw = rc.toDataURL('image/jpeg', 0.82);
+    } catch(_){}
+
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
@@ -568,15 +594,15 @@ function addPhoto(file){
 
     rec.spr = spr;
     rec.aspect = aspect;
-    URL.revokeObjectURL(url);
+    if (revoke) URL.revokeObjectURL(src);
   };
   img.onerror = () => {
     const i = photos.indexOf(rec);
     if (i >= 0) photos.splice(i, 1);
-    URL.revokeObjectURL(url);
+    if (revoke) URL.revokeObjectURL(src);
     toast('有一张照片读不出来，换一张试试', 3000);
   };
-  img.src = url;
+  img.src = src;
 }
 
 function clearPhotos(){
@@ -778,6 +804,7 @@ canvas.addEventListener('wheel', e => {
 
 // 无摄像头时也可用键盘模拟散开/聚合（空格切换）、按 3 预览 Love You
 addEventListener('keydown', e => {
+  if (e.target && e.target.isContentEditable) return;   // 正在改名字时不要触发快捷键
   if (e.code === 'Space'){
     e.preventDefault();
     spreadTarget = spreadTarget > 0.5 ? 0 : 1;
@@ -1366,6 +1393,7 @@ document.getElementById('btnHide').addEventListener('click', toggleStealth);
 
 // 键盘 H 也能切换（无摄像头/电脑上调试方便）
 addEventListener('keydown', e => {
+  if (e.target && e.target.isContentEditable) return;
   if (e.key === 'h' || e.key === 'H') toggleStealth();
 });
 
@@ -1415,6 +1443,121 @@ btnColor.addEventListener('click', () => applyPalette(palIndex + 1));
     uniforms.uHue.value  = palTarget.hue;    // 首屏直接到位，不要缓动
     uniforms.uSat.value  = palTarget.sat;
     uniforms.uGain.value = palTarget.gain;
+  }
+})();
+
+/* ---------- 改名字：点标题就能编辑 ---------- */
+const titleEl = document.getElementById('title');
+const TITLE_KEY = 'tree-title';
+const DEFAULT_TITLE = 'Merry Christmas';
+
+function setTitle(text, silent){
+  const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 32);
+  if (!t) return;
+  titleEl.textContent = t;
+  document.title = t + ' · 手势交互圣诞树';
+  try { localStorage.setItem(TITLE_KEY, t); } catch(_){}
+  if (!silent) toast('名字已改为 <b>' + esc(t) + '</b><br><small>点「保存」可以把它固定进你自己的新页面</small>', 3200);
+}
+
+titleEl.setAttribute('contenteditable', 'true');
+titleEl.setAttribute('spellcheck', 'false');
+let titleBefore = '';
+titleEl.addEventListener('focus', () => { titleBefore = titleEl.textContent; });
+titleEl.addEventListener('paste', e => {
+  e.preventDefault();
+  const t = (e.clipboardData || window.clipboardData).getData('text');
+  document.execCommand('insertText', false, t.replace(/\s+/g, ' '));
+});
+titleEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter'){ e.preventDefault(); titleEl.blur(); }
+  if (e.key === 'Escape'){
+    e.preventDefault();
+    titleEl.textContent = titleBefore;
+    titleEl.blur();
+  }
+});
+titleEl.addEventListener('blur', () => {
+  const t = titleEl.textContent.replace(/\s+/g, ' ').trim();
+  if (!t){ titleEl.textContent = titleBefore || DEFAULT_TITLE; return; }
+  if (t === titleBefore) return;
+  setTitle(t);
+});
+try {
+  const savedTitle = localStorage.getItem(TITLE_KEY);
+  if (savedTitle) setTitle(savedTitle, true);
+} catch(_){}
+
+/* ---------- 保存：把当前名字 / 配色 / 照片打包成一份属于你的新页面 ---------- */
+const btnSave = document.getElementById('btnSave');
+
+async function saveMyPage(){
+  btnSave.disabled = true;
+  const old = btnSave.textContent;
+  btnSave.textContent = '保存中…';
+  try {
+    const base = location.href.split('#')[0].split('?')[0];
+    const res = await fetch(base + '?save=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    let src = await res.text();
+    if (src.length < 2000) throw new Error('拿到的页面内容不完整');
+
+    const conf = {
+      title: titleEl.textContent.trim() || DEFAULT_TITLE,
+      palette: palIndex,
+      photos: photos.map(p => p.raw).filter(Boolean)
+    };
+    // 配置写进 <head>，新页面打开时自动套用（不依赖浏览器缓存）
+    // 先清掉 <head> 里的旧配置，反复保存不会越存越大（只动 head，不碰正文脚本）
+    let headEnd = src.indexOf('</head>');
+    if (headEnd > 0){
+      let at = src.indexOf('<script>window.__MY_CONF={');
+      while (at >= 0 && at < headEnd){
+        const close = src.indexOf('<\/script>', at);
+        if (close < 0) break;
+        src = src.slice(0, at) + src.slice(close + 9);
+        headEnd = src.indexOf('</head>');
+        at = src.indexOf('<script>window.__MY_CONF={');
+      }
+    }
+    const inject = '<script>window.__MY_CONF=' +
+      JSON.stringify(conf).replace(/<\//g, '<\\/') + ';<\/script>';
+    src = src.includes('</head>') ? src.replace('</head>', inject + '</head>') : inject + src;
+
+    const name = (conf.title.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20)
+                  || 'my-christmas') + '.html';
+    const blob = new Blob([src], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 6000);
+
+    toast('已保存为 <b>' + esc(name) + '</b><br><small>照片和配色都写进这个文件了，' +
+          (conf.photos.length ? '共 ' + conf.photos.length + ' 张。' : '') +
+          '想让它变成正式网址，把这个文件发给我，我传到你的仓库里；原来的首页一个字都不动。</small>', 11000);
+  } catch (e){
+    toast('保存失败：' + esc(String(e && e.message || e).slice(0, 80)) +
+          '<br><small>要在线上网址里点保存（wyx520www.github.io/…），直接双击本地文件打开的不行。</small>', 9000);
+  } finally {
+    btnSave.disabled = false;
+    btnSave.textContent = old;
+  }
+}
+
+btnSave.addEventListener('click', saveMyPage);
+
+/* ---------- 打开「我的版本」时套用内置配置 ---------- */
+(function applyMyConf(){
+  const MY = window.__MY_CONF;
+  if (!MY) return;
+  if (MY.title) setTitle(MY.title, true);
+  if (typeof MY.palette === 'number') applyPalette(MY.palette, true);
+  if (Array.isArray(MY.photos) && MY.photos.length){
+    MY.photos.forEach(addPhotoFromSrc);
+    refreshPhotoBtn();
   }
 })();
 
