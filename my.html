@@ -398,58 +398,60 @@ const textOnArr = new Float32Array(count);
 /* ---------- 心形粒子目标：手势比「4」时聚成一颗立体的粉金爱心 ---------- */
 const heartArr   = new Float32Array(count * 3);
 const heartOnArr = new Float32Array(count);
+let heartSurf = null, heartShell = null, heartShellMat = null;
 
 (function buildHeartTargets(){
-  // 用隐式方程 (x²+y²−1)³ − x²y³ ≤ 0 表示的心形，拒绝采样铺满整个内部，
-  // 密度均匀，不会在中间拉出一道缝
-  const inside = (x, y) => {
-    const a = x * x + y * y - 1;
-    return a * a * a - x * x * y * y * y <= 0;
-  };
-  // 内部点到边界的相对距离，用来做鼓起厚度
-  const depthOf = (x, y) => {
-    let lo = 0, hi = 1;
-    for (let k = 0; k < 12; k++){
-      const mid = (lo + hi) / 2;
-      if (inside(x * mid, y * mid)) lo = mid; else hi = mid;
-    }
-    return 1 - lo;
+  // 三维立体心形曲面：(x² + 9/4·y² + z² − 1)³ − x²·z³ − 9/80·y²·z³ = 0（这里的 z 朝上）
+  // 它是真正有体积的一颗心，从任意方向看都是鼓起来的球状
+  const F = (x, y, z) => {
+    const a = x * x + 2.25 * y * y + z * z - 1;
+    return a * a * a - 1.55 * x * x * z * z * z - 0.1125 * y * y * z * z * z;
   };
 
-  // 先量出这颗心的包围盒，保证比例正确、头顶两个圆弧和中间的凹口都在
-  let minX = 9, maxX = -9, minY = 9, maxY = -9;
-  for (let i = 0; i <= 320; i++){
-    const x = -1.45 + i * 0.0090625;
-    for (let j = 0; j <= 320; j++){
-      const y = -1.45 + j * 0.0090625;
-      if (inside(x, y)){
-        if (x < minX) minX = x; if (x > maxX) maxX = x;
-        if (y < minY) minY = y; if (y > maxY) maxY = y;
-      }
+  // 随便挑一个方向，二分找到这个方向上曲面的半径
+  const radiusAt = (dx, dy, dz) => {
+    let lo = 0, hi = 1.6;
+    while (F(dx * hi, dy * hi, dz * hi) < 0 && hi < 4) hi *= 1.4;
+    for (let i = 0; i < 22; i++){
+      const mid = (lo + hi) / 2;
+      if (F(dx * mid, dy * mid, dz * mid) <= 0) lo = mid; else hi = mid;
     }
+    return lo;
+  };
+
+  // 量一下横向和纵向的实际范围，换算成希望在屏幕上看到的宽度
+  let maxAbsX = 0, maxAbsZ = 0;
+  for (let i = 0; i < 720; i++){
+    const a = i / 720 * Math.PI * 2;
+    const rx = radiusAt(Math.cos(a), 0, Math.sin(a));   // x-z 平面
+    maxAbsX = Math.max(maxAbsX, Math.abs(Math.cos(a) * rx));
+    maxAbsZ = Math.max(maxAbsZ, Math.abs(Math.sin(a) * rx));
   }
 
-  const worldW = 7.0;                      // 心在屏幕上的宽度
-  const k      = (worldW / 2) / Math.max(maxX, -minX);
-  const cy     = 0.95;                     // 心在世界坐标里的高度
-  const yMid   = (minY + maxY) / 2;
-  const THICK  = 0.30;
+  const worldW = 7.0;
+  const k      = (worldW / 2) / Math.max(maxAbsX, 1e-3);
+  const cy     = 0.95;
 
   for (let i = 0; i < count; i++){
-    let x = 0, y = 0;
-    for (let guard = 0; guard < 40; guard++){
-      x = rnd(minX, maxX);
-      y = rnd(minY, maxY);
-      if (inside(x, y)) break;
-    }
-    const puff = Math.pow(Math.min(1, depthOf(x, y) * 2.6), 0.7);
-    const pz = (Math.random() * 2 - 1) * THICK * puff;
+    // 球面均匀取方向
+    const u  = Math.random() * 2 - 1;
+    const th = Math.acos(u);
+    const ph = Math.random() * Math.PI * 2;
+    const dx = Math.sin(th) * Math.cos(ph);
+    const dy = Math.sin(th) * Math.sin(ph);
+    const dz = Math.cos(th);
 
-    heartArr[i*3]     = x * k + rnd(-0.008, 0.008);
-    heartArr[i*3+1]   = (y - yMid) * k + cy + rnd(-0.008, 0.008);
-    heartArr[i*3+2]   = pz;
+    const R = radiusAt(dx, dy, dz);
+    // 大部分粒子贴在表面上（看得见形状），少部分往内填，撑出体积感
+    const rr = R * (0.72 + 0.28 * Math.pow(Math.random(), 0.35));
+
+    heartArr[i*3]     = dx * rr * k + rnd(-0.012, 0.012);
+    heartArr[i*3+1]   = dz * rr * k + cy + rnd(-0.012, 0.012);   // 公式里的 z 朝上，换成屏幕的 y
+    heartArr[i*3+2]   = dy * rr * k;
     heartOnArr[i]     = 1;
   }
+
+  heartSurf = { radiusAt, k, cy };
 })();
 
 const geo = new THREE.BufferGeometry();geo.setAttribute('position',  new THREE.Float32BufferAttribute(posArr, 3));
@@ -463,7 +465,9 @@ geo.setAttribute('aTwinkle',  new THREE.Float32BufferAttribute(twinkleArr, 1));
 geo.setAttribute('aRole',     new THREE.Float32BufferAttribute(roleArr, 1));
 
 /* 切换粒子要聚成的形状：「3」→ Love You 文字，「4」→ 立体爱心 */
+let currentMorph = 'text';
 function setMorph(kind){
+  currentMorph = kind;
   const pos = (kind === 'heart') ? heartArr : textArr;
   const on  = (kind === 'heart') ? heartOnArr : textOnArr;
   const ap  = geo.getAttribute('aText');
@@ -554,8 +558,8 @@ const mat = new THREE.ShaderMaterial({
       if (aTwinkle > 0.5){
         tw = 0.55 + 0.45 * sin(uTime * 2.4 + aDelay * 22.0);
       }
-      // 立体：aText.z 越大表示越靠前（正面 ~0，背面 ~-0.3）
-      float depthK = clamp(aText.z / 0.30 * 0.5 + 0.5, 0.0, 1.0);
+      // 立体：aText.z 越大表示越靠前（文字约 ±0.3，立体爱心约 ±2.2）
+      float depthK = clamp(aText.z / mix(0.30, 2.20, uShape) * 0.5 + 0.5, 0.0, 1.0);
       float textOn = uText * aTextOn;
 
       gl_PointSize = aSize * uPixel * (26.0 / -mv.z) * (0.9 + 0.35 * tw)
@@ -564,10 +568,19 @@ const mat = new THREE.ShaderMaterial({
       // 成字时：参与的粒子转成粉色，背面那层压暗形成厚度
       vec3 textCol = mix(vec3(1.00, 0.42, 0.48), vec3(1.00, 0.74, 0.34), fract(aDelay * 4.7));
 
-      // 比心时：粉到金的渐变（上面偏粉、下面偏金），背面压暗出立体感
-      float gradK = clamp((aText.y + 3.4) / 7.6, 0.0, 1.0);
-      vec3 heartCol = mix(vec3(1.00, 0.52, 0.74), vec3(1.00, 0.86, 0.56), gradK);
-      heartCol = mix(heartCol, vec3(1.0, 0.94, 0.90), step(0.86, fract(aDelay * 9.3)) * 0.55);
+      // 比心时：粉到金的渐变，再按“球面法线”打一盏左上方的光，做出圆鼓鼓的立体感
+      float gradK = clamp((aText.y + 2.9) / 7.6, 0.0, 1.0);
+      vec3  rel   = vec3(aText.x / 3.5, (aText.y - 0.95) / 4.0, aText.z / 2.4);
+      vec3  nrm   = normalize(rel + vec3(0.0001));
+      float diff  = clamp(dot(nrm, normalize(vec3(-0.45, 0.55, 0.70))), 0.0, 1.0);
+      vec3 heartCol = mix(vec3(1.00, 0.40, 0.62), vec3(1.00, 0.86, 0.58), gradK);
+      heartCol *= 0.55 + 0.55 * diff;                       // 明暗：迎光面亮，背光面沉下去
+      heartCol *= 0.85;
+      heartCol += vec3(1.0, 0.96, 0.92) * pow(diff, 15.0) * 0.22;  // 一点点高光，像球面反光
+      // 边缘一圈粉色边光：把"鼓起来"的轮廓勾出来，看着才是球状
+      float fres = pow(1.0 - clamp(nrm.z, 0.0, 1.0), 2.2);
+      heartCol += vec3(1.0, 0.58, 0.76) * fres * 0.34;
+      heartCol = mix(heartCol, vec3(1.0, 0.94, 0.90), step(0.93, fract(aDelay * 9.3)) * 0.45);
       textCol = mix(textCol, heartCol, uShape);
 
       // 换色：只作用于树身/灯串/树顶星，树干保持原色
@@ -604,6 +617,68 @@ const mat = new THREE.ShaderMaterial({
 
 const tree = new THREE.Points(geo, mat);
 world.add(tree);
+
+/* ---------- 立体爱心外壳：一层真正的曲面，负责球面的体积感 ---------- */
+(function buildHeartShell(){
+  if (!heartSurf) return;
+  const { radiusAt, k, cy } = heartSurf;
+  const SU = 168, SV = 96;
+  const pos = [], idx = [];
+  for (let v = 0; v <= SV; v++){
+    const th = v / SV * Math.PI;
+    for (let u = 0; u <= SU; u++){
+      const ph = u / SU * Math.PI * 2;
+      const dx = Math.sin(th) * Math.cos(ph);
+      const dy = Math.sin(th) * Math.sin(ph);
+      const dz = Math.cos(th);
+      const R  = radiusAt(dx, dy, dz);
+      pos.push(dx * R * k, dz * R * k + cy, dy * R * k);
+    }
+  }
+  for (let v = 0; v < SV; v++){
+    for (let u = 0; u < SU; u++){
+      const a = v * (SU + 1) + u, b = a + 1, c = a + SU + 1, d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+  }
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+
+  // 顶点色：粉到金 + 左上方一盏灯 + 边缘一圈粉色反光
+  const nAttr = g.getAttribute('normal');
+  const L = new THREE.Vector3(-0.72, 0.42, 0.55).normalize();
+  const col = [];
+  for (let i = 0; i < pos.length / 3; i++){
+    const y = pos[i * 3 + 1];
+    const nx = nAttr.getX(i), ny = nAttr.getY(i), nz = nAttr.getZ(i);
+    const diff = Math.max(0, nx * L.x + ny * L.y + nz * L.z);
+    const gradK = Math.min(1, Math.max(0, (y + 2.0) / 6.2));
+    const c = new THREE.Color(1.0, 0.40, 0.62).lerp(new THREE.Color(1.0, 0.84, 0.50), gradK);
+    c.multiplyScalar(0.18 + 0.88 * diff);
+    const fres = Math.pow(1 - Math.max(0, nz), 2.2);
+    c.r += 0.26 * fres; c.g += 0.13 * fres; c.b += 0.20 * fres;
+    const sp = Math.pow(diff, 22) * 0.16;
+    c.r += sp; c.g += sp * 0.95; c.b += sp * 0.88;
+    col.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+
+  heartShellMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  heartShell = new THREE.Mesh(g, heartShellMat);
+  heartShell.renderOrder = -1;          // 先画实心壳，粒子再叠上去，星光不会被盖住
+  heartShell.scale.setScalar(0.95);      // 比粒子层略小，外面留一圈星光
+  heartShell.visible = false;
+  world.add(heartShell);
+})();
 
 /* ---------- 星芒光晕 ---------- */
 const glowMat = new THREE.SpriteMaterial({
@@ -1868,6 +1943,15 @@ function animate(){
     }
   }
   uniforms.uText.value = textMix;
+
+  // 立体外壳：只在比心时出现，字聚起来的后半段淡入，收回时跟着淡出
+  if (heartShellMat){
+    const want = (currentMorph === 'heart') ? Math.max(0, Math.min(1, (textMix - 0.55) / 0.45)) * 0.9 : 0;
+    heartShellMat.opacity += (want - heartShellMat.opacity) * Math.min(1, dt * 6);
+    heartShell.visible = heartShellMat.opacity > 0.01;
+    const breath = 1 + Math.sin(t * 1.4) * 0.012;
+    heartShell.scale.setScalar(0.95 * breath);
+  }
 
   // 散开度平滑（SPREAD_SPEED 越小，散开/聚拢越慢；成字过程中炸开要快）
   const spd = textShow.t >= 0 ? 4.2 : SPREAD_SPEED;
