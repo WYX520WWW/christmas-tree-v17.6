@@ -115,6 +115,10 @@
   #letter.show [data-k="body"]{animation-delay:.72s}
   #letter.show [data-k="sign"]{animation-delay:.92s}
   body.stealth #letter{opacity:0 !important;pointer-events:none !important}
+  /* 专属网页（只读）：所有按钮、提示、改字入口都不出现，只留信和树 */
+  body.readonly .dock,
+  body.readonly #hint,
+  body.readonly #letter .ltips{display:none !important}
   @media (max-width:560px){
     #letter{gap:16px;padding:8vh 6vw}
     #letter .lbody{line-height:1.95}
@@ -271,6 +275,10 @@ if (!THREE) throw new Error('three.js 加载失败');
 
 /* ---------- 基础场景 ---------- */
 const isTouch = matchMedia('(hover:none)').matches || 'ontouchstart' in window;
+
+/* 保存出来的专属网页（链接里带 #c= 配置）是给人看的成品：没有按钮，字也不能改 */
+const READ_ONLY = /[#&]c=/.test(location.hash);
+if (READ_ONLY) document.body.classList.add('readonly');
 const PR_CAP  = isTouch ? 1.35 : 2;   // 手机上限制像素比，省一半以上填充开销
 const canvas   = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:!isTouch, powerPreference:'high-performance'});
@@ -1009,8 +1017,15 @@ canvas.addEventListener('pointerup', e => {
   dragging = false;
   try { canvas.releasePointerCapture(e.pointerId); } catch(_){}
 });
+let roGestureTried = false;
 canvas.addEventListener('click', e => {
   if (Math.abs(velX) > 0.02) return;
+  // 只读的成品页没有按钮：第一下点屏幕就悄悄开启手势，摄像头不给就靠双击兜底
+  if (READ_ONLY && !roGestureTried && !handActive){
+    roGestureTried = true;
+    enableGesture();
+    return;
+  }
   const nx = (e.clientX / innerWidth) * 2 - 1;
   const ny = -(e.clientY / innerHeight) * 2 + 1;
   const v = new THREE.Vector3(nx, ny, 0.5).unproject(camera);
@@ -1940,10 +1955,11 @@ function hideLetter(){
   if (!letterEl.classList.contains('show')) return;
   stopEditLetter();
   letterEl.classList.remove('show');
-  saveLetterLocal();
+  if (!READ_ONLY) saveLetterLocal();
   if (!startToastDone){ startToastDone = true; setTimeout(startToast, 600); }
 }
 function startEditLetter(){
+  if (READ_ONLY) return;
   letterEl.classList.add('editing');
   lEditBtn.style.display = 'none';
   lDoneBtn.style.display = '';
@@ -1982,10 +1998,12 @@ addEventListener('keydown', e => {
 }, true);
 
 (function initLetter(){
-  try {
-    const raw = localStorage.getItem(LETTER_KEY);
-    if (raw) applyLetter(JSON.parse(raw));
-  } catch(_){}
+  if (!READ_ONLY){
+    try {
+      const raw = localStorage.getItem(LETTER_KEY);
+      if (raw) applyLetter(JSON.parse(raw));
+    } catch(_){}
+  }
   showLetter(1100);
 })();
 
@@ -2195,6 +2213,10 @@ addEventListener('resize', () => {
 // 首次交互后提示收敛（先让开场信看完，收起信之后再提示）
 function startToast(){
   if (handActive || toastEl.classList.contains('show')) return;
+  if (READ_ONLY){
+    toast('轻点一下屏幕开启手势，然后<b>握一下拳</b>，圣诞树就聚出来<br><small>张手散开；摄像头不给用的话，双击屏幕也能召唤</small>', 7000);
+    return;
+  }
   toast('点下面 <b>开启手势</b>，然后<b>握一下拳</b>，圣诞树就聚出来<br><small>张手回到散开；没有摄像头也能玩：双击屏幕召唤圣诞树（电脑上按空格）</small>', 6000);
 }
 setTimeout(() => {
