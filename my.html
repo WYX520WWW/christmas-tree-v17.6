@@ -106,7 +106,7 @@
   <p>GESTURE · PARTICLE TREE</p>
 </div>
 
-<div class="hint" id="hint">比一个张手，圣诞树就聚出来 · 握拳散开 · 空格切换 · 按 3 彩蛋 · 按 4 比心</div>
+<div class="hint" id="hint">握拳，圣诞树就聚出来 · 张手散开 · 空格切换 · 按 3 彩蛋 · 按 4 比心</div>
 <div class="pcap" id="pcap"></div>
 
 <div id="cam">
@@ -907,7 +907,7 @@ function spawnFirework(x, y, z){
 }
 
 /* ---------- 交互状态 ---------- */
-let spreadTarget = 1;                  // 一进页面先是散开的星光，等张手才聚成树
+let spreadTarget = 1;                  // 一进页面只有散开的星光，握拳才召出圣诞树
 let spread = 1;
 let rotY = 0, rotTarget = 0;
 let spinVel = 0;                    // 「1」手势的惯性角速度（rad/s），衰减到 0 即停
@@ -953,6 +953,10 @@ canvas.addEventListener('click', e => {
   const dir = v.sub(camera.position).normalize();
   const p = camera.position.clone().add(dir.multiplyScalar(18));
   spawnFirework(p.x, p.y, p.z);
+});
+// 没有摄像头时的兜底：双击屏幕在「散开 / 圣诞树」之间切换
+canvas.addEventListener('dblclick', () => {
+  spreadTarget = spreadTarget > 0.5 ? 0 : 1;
 });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
@@ -1299,7 +1303,7 @@ async function enableGesture(){
     handActive = true;
     lastHandAt = performance.now();
     setCamStat('把手放进画面');
-    hintEl.innerHTML = '<b>张手</b> 出树 · <b>握拳</b> 散开 · <b>1</b> 快转 · <b>L</b> 看照片<span style="opacity:.7">(食指弯一下换一张)</span> · <b>3</b> Love You · <b>4</b> 爱心';
+    hintEl.innerHTML = '<b>握拳</b> 出树 · <b>张手</b> 散开 · <b>1</b> 快转 · <b>L</b> 看照片<span style="opacity:.7">(食指弯一下换一张)</span> · <b>3</b> Love You · <b>4</b> 爱心';
     toastEl.classList.remove('show');
     detectLoop();
   } catch (err){
@@ -1390,8 +1394,8 @@ function detectLoop(){
         }
 
         if (fingers === 1){
-          // 「1」旋转模式：树聚成形，刚比出时给一个很大的初速度，随后自行减速停下
-          spreadTarget = 0;
+          // 「1」旋转模式：刚比出时给一个很大的初速度，随后自行减速停下
+          // （不再借机把树聚出来，树只由握拳召唤）
           if (!prevOne) spinVel = 24.0;      // 峰值约 3.8 圈/秒
           prevOne = true;
         } else if (photoPose){
@@ -1400,8 +1404,8 @@ function detectLoop(){
           prevOne = false;
         } else {
           prevOne = false;
-          // 反过来了：张手（张开）→ 聚成树；握拳 → 散开
-          spreadTarget = 1 - spreadByHand;
+          // 握拳 → 聚成圣诞树；张手 → 散开成星光
+          spreadTarget = spreadByHand;
           // 食指指尖 x 控制旋转（镜像后取反）
           rotTarget += (0.5 - lm[8].x) * 0.05;
         }
@@ -2028,7 +2032,7 @@ addEventListener('resize', () => {
 // 首次交互后提示收敛
 setTimeout(() => {
   if (!handActive && !toastEl.classList.contains('show')){
-    toast('点下面 <b>开启手势</b>，然后<b>比一个张手</b>，圣诞树就聚出来<br><small>握拳回到散开；不授权摄像头也能玩：拖动旋转、点击放烟花</small>', 6000);
+    toast('点下面 <b>开启手势</b>，然后<b>握一下拳</b>，圣诞树就聚出来<br><small>张手回到散开；没有摄像头也能玩：双击屏幕召唤圣诞树（电脑上按空格）</small>', 6000);
   }
 }, 1800);
 </script>
