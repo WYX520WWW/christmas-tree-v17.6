@@ -430,11 +430,12 @@ const textOnArr = new Float32Array(count);
   g.font = 'italic 700 170px "Snell Roundhand","Segoe Script","Brush Script MT","Songti SC",Georgia,serif';
   g.fillText('Love You', W / 2, H / 2 + 8);
 
-  // 采样文字像素，得到粒子落点
+  // 采样文字像素，得到粒子落点（步长大一些，留出空隙，字才像粒子拼的，不是一块实心）
   const data = g.getImageData(0, 0, W, H).data;
   const pts = [];
-  for (let y = 0; y < H; y += 2){
-    for (let x = 0; x < W; x += 2){
+  const STEP = 3;
+  for (let y = 0; y < H; y += STEP){
+    for (let x = 0; x < W; x += STEP){
       if (data[(y * W + x) * 4 + 3] > 128) pts.push([x, y]);
     }
   }
@@ -443,16 +444,16 @@ const textOnArr = new Float32Array(count);
   const worldW = 8.6;                       // 文字在世界里的宽度
   const scale  = worldW / W;
   const cy     = 0.9;                       // 文字中心高度
-  const perPt  = Math.max(1, Math.min(4, Math.floor(count * 0.55 / pts.length)));
-  const limit  = Math.min(count, pts.length * perPt);
+  // 只让一小部分粒子去拼字，而且每颗随机落在字的任意一笔上 + 随机抖动，
+  // 这样是一颗颗亮着的粒子浮在空气里，看得见颗粒，而不是糊成一片
+  const limit  = Math.min(count, Math.floor(count * 0.34));
 
   for (let i = 0; i < limit; i++){
-    const p = pts[Math.floor(i / perPt) % pts.length];
-    const back = (i % 10) >= 7;              // 约 3 成粒子放在背后，做厚度
-    const z    = back ? rnd(-0.40, -0.24) : rnd(-0.05, 0.05);
-    const inward = back ? 0.955 : 1.0;       // 背面略收缩，形成斜面
-    textArr[i*3]     = (p[0] - W / 2) * scale * inward + rnd(-0.02, 0.02);
-    textArr[i*3+1]   = (H / 2 - p[1]) * scale * inward + cy + rnd(-0.02, 0.02);
+    const p    = pts[(Math.random() * pts.length) | 0];
+    const back = (i % 3) === 0;              // 另外三分之一浮在后面，撑出厚度
+    const z    = back ? rnd(-0.72, -0.34) : rnd(-0.12, 0.26);
+    textArr[i*3]     = (p[0] - W / 2) * scale + rnd(-0.055, 0.055);
+    textArr[i*3+1]   = (H / 2 - p[1]) * scale + cy + rnd(-0.055, 0.055);
     textArr[i*3+2]   = z;
     textOnArr[i]     = 1;
   }
@@ -651,7 +652,7 @@ const mat = new THREE.ShaderMaterial({
         tw = 0.55 + 0.45 * sin(uTime * 2.4 + aDelay * 22.0);
       }
       // 立体：aText.z 越大表示越靠前（文字约 ±0.3，立体爱心约 ±2.2）
-      float depthK = clamp(tPos.z / mix(0.30, 2.20, uShape) * 0.5 + 0.5, 0.0, 1.0);
+      float depthK = clamp(tPos.z / mix(0.45, 2.20, uShape) * 0.5 + 0.5, 0.0, 1.0);
       float textOn = uText * aTextOn;
 
       gl_PointSize = aSize * uPixel * (26.0 / -mv.z) * (0.9 + 0.35 * tw)
