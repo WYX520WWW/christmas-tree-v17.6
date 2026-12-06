@@ -76,6 +76,50 @@
   .btn.ghost{background:transparent;color:#9fb4d8}
   body.stealth .dlg{display:none !important}
 
+  /* 开场信：毛笔字，字可以自己改 */
+  :root{--brush:"Ma Shan Zheng","STKaiti","Kaiti SC",KaiTi,"楷体","Songti SC","Times New Roman",serif}
+  #letter{position:fixed;inset:0;z-index:18;display:flex;flex-direction:column;align-items:center;
+          justify-content:center;gap:22px;padding:7vh 5vw;text-align:center;
+          background:radial-gradient(120% 100% at 50% 42%,rgba(7,13,28,.93) 0%,rgba(3,6,14,.965) 58%,rgba(2,4,10,.99) 100%);
+          opacity:0;pointer-events:none;transition:opacity .9s ease}
+  #letter.show{opacity:1;pointer-events:auto}
+  #letter .lpaper{position:relative;max-width:min(92vw,620px);padding:6px 4px}
+  #letter .lpaper::before{content:"";position:absolute;left:50%;top:44%;width:122%;height:158%;
+          transform:translate(-50%,-50%);z-index:-1;opacity:.55;filter:blur(40px);
+          background:radial-gradient(closest-side,rgba(70,122,178,.5),rgba(28,58,108,.14) 55%,transparent 78%)}
+  #letter .ltop{font-family:var(--brush);font-size:clamp(20px,4.6vw,30px);color:#ffdcab;letter-spacing:.06em}
+  #letter .lname{color:#ffe9c2;text-shadow:0 0 18px rgba(255,196,110,.4)}
+  #letter .lrule{width:min(62vw,330px);height:1px;margin:14px auto 12px;
+          background:linear-gradient(90deg,transparent,rgba(255,225,168,.45),transparent)}
+  #letter .ltag{font-size:clamp(8px,1.5vw,10px);letter-spacing:.42em;color:#7f96bb;text-transform:uppercase;margin-bottom:16px}
+  #letter .lmain{font-family:var(--brush);font-size:clamp(27px,7vw,48px);line-height:1.42;letter-spacing:.04em;
+          background:linear-gradient(180deg,#fff7e0,#f4c877 62%,#e0a64b);
+          -webkit-background-clip:text;background-clip:text;color:transparent;
+          filter:drop-shadow(0 0 20px rgba(255,190,100,.32))}
+  #letter .lmain + .lmain{margin-top:2px}
+  #letter .lbody{margin:18px auto 0;max-width:26em;font-family:"STKaiti","Kaiti SC",KaiTi,"楷体","Songti SC",serif;
+          font-size:clamp(12.5px,2.5vw,15px);line-height:2;color:#ccd9ef;letter-spacing:.02em}
+  #letter .lsign{margin-top:20px;text-align:right;font-family:var(--brush);
+          font-size:clamp(15px,3.4vw,20px);color:#ffd9a6}
+  #letter [data-k]{outline:none;border-radius:6px;transition:background .2s;caret-color:#ffe6b6}
+  #letter.editing [data-k]{outline:1px dashed rgba(255,225,168,.34);outline-offset:5px}
+  #letter .ltips{display:flex;align-items:center;gap:12px;font-size:12px;color:#8497b8}
+  #letter .lbtn{cursor:pointer;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.2);
+          color:#e4ecff;background:rgba(12,20,38,.6);white-space:nowrap}
+  #letter .lbtn:hover{border-color:rgba(255,225,168,.5);color:#ffe6b6}
+  @keyframes lIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+  #letter.show [data-k]{animation:lIn .9s both}
+  #letter.show [data-k="to"]{animation-delay:.1s}
+  #letter.show [data-k="l1"]{animation-delay:.34s}
+  #letter.show [data-k="l2"]{animation-delay:.5s}
+  #letter.show [data-k="body"]{animation-delay:.72s}
+  #letter.show [data-k="sign"]{animation-delay:.92s}
+  body.stealth #letter{opacity:0 !important;pointer-events:none !important}
+  @media (max-width:560px){
+    #letter{gap:16px;padding:8vh 6vw}
+    #letter .lbody{line-height:1.95}
+  }
+
   /* 隐藏模式：界面全部淡出，只剩树（3 秒内任意点屏幕 3 下恢复） */
   .dock,#hint,#cam,.pcap,.toast,.head p{transition:opacity .45s}
   body.stealth .dock,
@@ -95,6 +139,8 @@
     #hint{font-size:11px;line-height:1.7;padding:0 12px}
   }
 </style>
+<!-- 毛笔字体：Ma Shan Zheng 按「字块」分包，浏览器只下载用到的那几块；取不到就用系统楷体 -->
+<link rel="stylesheet" href="./brushfont.css">
 </head>
 <body>
 <canvas id="scene"></canvas>
@@ -128,6 +174,23 @@
 </div>
 <input id="fileAudio" type="file" accept="audio/*" style="display:none">
 <input id="filePhoto" type="file" accept="image/*" multiple style="display:none">
+
+<div id="letter">
+  <div class="lpaper">
+    <div class="ltop"><span>To</span> <span class="lname" data-k="to">可可</span></div>
+    <div class="lrule"></div>
+    <div class="ltag">MERRY CHRISTMAS</div>
+    <div class="lmain" data-k="l1">朝暮与岁月共往</div>
+    <div class="lmain" data-k="l2">愿我们一同行至天光</div>
+    <div class="lbody" data-k="body">又是一年下雪的时候。灯串亮起来，我就想起你说喜欢看雪落下来的样子，所以我把整片夜空的星光都挂在这棵树上了。圣诞快乐，我的小朋友。</div>
+    <div class="lsign" data-k="sign">—— 永远爱你的我</div>
+  </div>
+  <div class="ltips">
+    <span class="lbtn" id="lEdit">改字</span>
+    <span class="lbtn" id="lDone" style="display:none">完成</span>
+    <span id="lHint">轻点空白处收起</span>
+  </div>
+</div>
 
 <div class="toast" id="toast"></div>
 
@@ -1730,6 +1793,7 @@ async function saveMyPage(nameIn){
       title: titleEl.textContent.trim() || 'Merry Christmas',
       palette: palIndex,
       photos: (await Promise.all(photos.map(p => p.raw).filter(Boolean).map(shrinkPhoto))),
+      letter: readLetter(),
       base: LOCAL_BASE
     };
 
@@ -1748,7 +1812,8 @@ async function saveMyPage(nameIn){
       conf.photos = [];
       try { localStorage.setItem('tree-myconf', JSON.stringify({
         name: myName, title: conf.title, palette: conf.palette,
-        photos: (photos.map(p => p.raw).filter(Boolean)), base: LOCAL_BASE
+        photos: (photos.map(p => p.raw).filter(Boolean)),
+        letter: conf.letter, base: LOCAL_BASE
       })); } catch(_){}
       link = page + '#c=' + encConf(conf);
     }
@@ -1827,6 +1892,102 @@ document.getElementById('linkCopy').addEventListener('click', async () => {
 document.getElementById('linkClose').addEventListener('click', () => linkDlg.classList.remove('show'));
 linkDlg.addEventListener('click', e => { if (e.target === linkDlg) linkDlg.classList.remove('show'); });
 
+/* ---------- 开场信：毛笔字，字可以自己改 ---------- */
+const letterEl   = document.getElementById('letter');
+const lEditBtn   = document.getElementById('lEdit');
+const lDoneBtn   = document.getElementById('lDone');
+const lHintEl    = document.getElementById('lHint');
+const LETTER_KEY = 'tree-letter';
+const LETTER_DEF = {
+  to:   '可可',
+  l1:   '朝暮与岁月共往',
+  l2:   '愿我们一同行至天光',
+  body: '又是一年下雪的时候。灯串亮起来，我就想起你说喜欢看雪落下来的样子，所以我把整片夜空的星光都挂在这棵树上了。圣诞快乐，我的小朋友。',
+  sign: '—— 永远爱你的我'
+};
+let letterShown = false, startToastDone = false;
+
+function letterText(){
+  return Object.keys(LETTER_DEF)
+    .map(k => (letterEl.querySelector('[data-k="' + k + '"]') || {}).textContent || '')
+    .join('');
+}
+function applyLetter(L){
+  if (!L || typeof L !== 'object') return;
+  Object.keys(LETTER_DEF).forEach(k => {
+    const el = letterEl.querySelector('[data-k="' + k + '"]');
+    if (el && typeof L[k] === 'string' && L[k].trim()) el.textContent = L[k];
+  });
+}
+function readLetter(){
+  const out = {};
+  Object.keys(LETTER_DEF).forEach(k => {
+    const el = letterEl.querySelector('[data-k="' + k + '"]');
+    out[k] = ((el && el.textContent) || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+  });
+  return out;
+}
+function saveLetterLocal(){
+  try { localStorage.setItem(LETTER_KEY, JSON.stringify(readLetter())); } catch(_){}
+}
+function showLetter(delay){
+  if (letterShown) return;
+  letterShown = true;
+  setTimeout(() => letterEl.classList.add('show'), delay || 0);
+}
+function hideLetter(){
+  if (!letterEl.classList.contains('show')) return;
+  stopEditLetter();
+  letterEl.classList.remove('show');
+  saveLetterLocal();
+  if (!startToastDone){ startToastDone = true; setTimeout(startToast, 600); }
+}
+function startEditLetter(){
+  letterEl.classList.add('editing');
+  lEditBtn.style.display = 'none';
+  lDoneBtn.style.display = '';
+  lHintEl.textContent = '直接改字，改完点「完成」';
+  letterEl.querySelectorAll('[data-k]').forEach(el => el.setAttribute('contenteditable', 'true'));
+  const first = letterEl.querySelector('[data-k="to"]');
+  if (first) setTimeout(() => first.focus(), 30);
+}
+function stopEditLetter(){
+  letterEl.classList.remove('editing');
+  lEditBtn.style.display = '';
+  lDoneBtn.style.display = 'none';
+  lHintEl.textContent = '轻点空白处收起';
+  letterEl.querySelectorAll('[data-k]').forEach(el => el.removeAttribute('contenteditable'));
+}
+lEditBtn.addEventListener('click', e => { e.stopPropagation(); startEditLetter(); });
+lDoneBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  stopEditLetter();
+  saveLetterLocal();
+  toast('这封信已经存在本机了，下次打开还是它。<br><small>点「保存」生成网址时，信也会一起带过去。</small>', 4200);
+});
+letterEl.addEventListener('click', e => {
+  if (letterEl.classList.contains('editing')) return;
+  if (e.target.closest('.ltips')) return;
+  hideLetter();
+});
+addEventListener('keydown', e => {
+  if (!letterEl.classList.contains('show')) return;
+  if (letterEl.classList.contains('editing')) return;
+  if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape'){
+    e.preventDefault();
+    e.stopPropagation();
+    hideLetter();
+  }
+}, true);
+
+(function initLetter(){
+  try {
+    const raw = localStorage.getItem(LETTER_KEY);
+    if (raw) applyLetter(JSON.parse(raw));
+  } catch(_){}
+  showLetter(1100);
+})();
+
 /* ---------- 打开「我的版本」时套用内置配置 ---------- */
 function applyConf(MY){
   if (!MY) return;
@@ -1846,6 +2007,7 @@ function applyConf(MY){
     MY.photos.forEach(addPhotoFromSrc);
     refreshPhotoBtn();
   }
+  if (MY.letter) applyLetter(MY.letter);
 }
 
 (function initMyConf(){
@@ -2029,11 +2191,14 @@ addEventListener('resize', () => {
   uniforms.uDpr.value = innerHeight * 0.5;
 });
 
-// 首次交互后提示收敛
+// 首次交互后提示收敛（先让开场信看完，收起信之后再提示）
+function startToast(){
+  if (handActive || toastEl.classList.contains('show')) return;
+  toast('点下面 <b>开启手势</b>，然后<b>握一下拳</b>，圣诞树就聚出来<br><small>张手回到散开；没有摄像头也能玩：双击屏幕召唤圣诞树（电脑上按空格）</small>', 6000);
+}
 setTimeout(() => {
-  if (!handActive && !toastEl.classList.contains('show')){
-    toast('点下面 <b>开启手势</b>，然后<b>握一下拳</b>，圣诞树就聚出来<br><small>张手回到散开；没有摄像头也能玩：双击屏幕召唤圣诞树（电脑上按空格）</small>', 6000);
-  }
+  if (letterEl.classList.contains('show')) return;   // 信还看着，收起时再提示
+  startToast();
 }, 1800);
 </script>
 </body>
