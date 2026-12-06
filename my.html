@@ -106,7 +106,7 @@
   <p>GESTURE · PARTICLE TREE</p>
 </div>
 
-<div class="hint" id="hint">拖动旋转 · 滚轮缩放 · 点击放烟花 · 空格散开 · 按 3 彩蛋 · 按 4 比心 · 按 2 看照片</div>
+<div class="hint" id="hint">比一个张手，圣诞树就聚出来 · 握拳散开 · 空格切换 · 按 3 彩蛋 · 按 4 比心</div>
 <div class="pcap" id="pcap"></div>
 
 <div id="cam">
@@ -907,8 +907,8 @@ function spawnFirework(x, y, z){
 }
 
 /* ---------- 交互状态 ---------- */
-let spreadTarget = 0;
-let spread = 0;
+let spreadTarget = 1;                  // 一进页面先是散开的星光，等张手才聚成树
+let spread = 1;
 let rotY = 0, rotTarget = 0;
 let spinVel = 0;                    // 「1」手势的惯性角速度（rad/s），衰减到 0 即停
 let spinHold = 0;                   // 停下后短暂冻结自动慢转，确保真的「停住」
@@ -1299,7 +1299,7 @@ async function enableGesture(){
     handActive = true;
     lastHandAt = performance.now();
     setCamStat('把手放进画面');
-    hintEl.innerHTML = '<b>张手</b> 散开 · <b>握拳</b> 聚树 · <b>1</b> 快转 · <b>L</b> 看照片<span style="opacity:.7">(食指弯一下换一张)</span> · <b>3</b> Love You';
+    hintEl.innerHTML = '<b>张手</b> 出树 · <b>握拳</b> 散开 · <b>1</b> 快转 · <b>L</b> 看照片<span style="opacity:.7">(食指弯一下换一张)</span> · <b>3</b> Love You · <b>4</b> 爱心';
     toastEl.classList.remove('show');
     detectLoop();
   } catch (err){
@@ -1400,7 +1400,8 @@ function detectLoop(){
           prevOne = false;
         } else {
           prevOne = false;
-          spreadTarget = spreadByHand;
+          // 反过来了：张手（张开）→ 聚成树；握拳 → 散开
+          spreadTarget = 1 - spreadByHand;
           // 食指指尖 x 控制旋转（镜像后取反）
           rotTarget += (0.5 - lm[8].x) * 0.05;
         }
@@ -1417,8 +1418,7 @@ function detectLoop(){
         // 画骨骼预览
         drawLandmarks(lm, res.landmarks.length);
       } else if (now - lastHandAt > 1200){
-        // 手离开画面：缓慢收回成树，照片也收回树上
-        spreadTarget *= 0.94;
+        // 手离开画面：保持当前状态，别自己把树收回来（树只由张手带出来）
         threeFrames = 0;
         fourFrames = 0;
         lFrames = 0;
@@ -2028,7 +2028,7 @@ addEventListener('resize', () => {
 // 首次交互后提示收敛
 setTimeout(() => {
   if (!handActive && !toastEl.classList.contains('show')){
-    toast('点右下角 <b>开启手势</b>，张手星光散开、握拳聚成树<br><small>不授权摄像头也能玩：拖动旋转、点击放烟花</small>', 6000);
+    toast('点下面 <b>开启手势</b>，然后<b>比一个张手</b>，圣诞树就聚出来<br><small>握拳回到散开；不授权摄像头也能玩：拖动旋转、点击放烟花</small>', 6000);
   }
 }, 1800);
 </script>
