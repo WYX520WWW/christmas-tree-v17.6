@@ -763,13 +763,14 @@ function addPhoto(file){
 }
 function addPhotoFromSrc(src){
   if (photos.length >= MAX_PHOTOS) return;
-  loadPhoto(src, false);
+  loadPhoto(src, false, true);
 }
 
-function loadPhoto(src, revoke){
+function loadPhoto(src, revoke, asRaw){
   const img = new Image();
   // 先占位记录，尺寸和照片数立刻生效，贴图加载完成后再补 sprite
   const rec = { spr: null, home: photoHome(), k: 0, aspect: 1, raw: null };
+  if (asRaw) rec.raw = src;          // 从配置里带过来的照片，留着原样，再保存时不会丢
   photos.push(rec);
   img.onload = () => {
     // 画成带圆角和细边框的小相框，挂在树上更像挂饰
@@ -1025,6 +1026,27 @@ canvas.addEventListener('click', e => {
     roGestureTried = true;
     enableGesture();
     return;
+  }
+  // 点了树上的照片：直接把这张放大看（没有摄像头也能看照片）
+  if (photos.length && spread < 0.5){
+    const wp = new THREE.Vector3();
+    let best = -1, bd = 1e9;
+    for (let i = 0; i < photos.length; i++){
+      const spr = photos[i].spr;
+      if (!spr) continue;
+      spr.getWorldPosition(wp);
+      const v = wp.clone().project(camera);
+      const sx = (v.x * 0.5 + 0.5) * innerWidth;
+      const sy = (-v.y * 0.5 + 0.5) * innerHeight;
+      const d = Math.hypot(sx - e.clientX, sy - e.clientY);
+      if (d < 60 && d < bd){ bd = d; best = i; }
+    }
+    if (best >= 0){
+      photoIndex = best;
+      photoOpen = !photoOpen;
+      return;
+    }
+    if (photoOpen){ photoOpen = false; return; }
   }
   const nx = (e.clientX / innerWidth) * 2 - 1;
   const ny = -(e.clientY / innerHeight) * 2 + 1;
@@ -1777,19 +1799,20 @@ function decConf(txt){
   return JSON.parse(decodeURIComponent(escape(atob(s))));
 }
 
-/* 分享用的照片：压到 150px，避免网址长到发不出去 */
-function shrinkPhoto(dataUrl){
+/* 分享用的照片：按尺寸和画质压一道，避免网址长到发不出去 */
+function shrinkPhoto(dataUrl, size, quality){
+  const S = size || 96, Q = quality || 0.44;
   return new Promise(res => {
     const img = new Image();
     img.onload = () => {
       try {
-        const k = 100 / Math.max(img.width || 1, img.height || 1);
+        const k = S / Math.max(img.width || 1, img.height || 1);
         const w = Math.max(1, Math.round((img.width || 1) * Math.min(1, k)));
         const h = Math.max(1, Math.round((img.height || 1) * Math.min(1, k)));
         const c = document.createElement('canvas');
         c.width = w; c.height = h;
         c.getContext('2d').drawImage(img, 0, 0, w, h);
-        res(c.toDataURL('image/jpeg', 0.45));
+        res(c.toDataURL('image/jpeg', Q));
       } catch(_){ res(dataUrl); }
     };
     img.onerror = () => res(dataUrl);
@@ -1804,35 +1827,41 @@ async function saveMyPage(nameIn){
   try {
     const myName = String(nameIn || '').replace(/\s+/g, ' ').trim().slice(0, 24) || '我的圣诞树';
 
+    const rawPhotos = photos.map(p => p.raw).filter(Boolean);
+
     const conf = {
       name: myName,
       title: titleEl.textContent.trim() || 'Merry Christmas',
       palette: palIndex,
-      photos: (await Promise.all(photos.map(p => p.raw).filter(Boolean).map(shrinkPhoto))),
+      photos: [],
       letter: readLetter(),
       base: LOCAL_BASE
     };
 
-    // 先存一份在本机，方便本机直接打开（同源页面才容易要到摄像头）
+    // 先存一份完整的在本机，方便本机直接打开（同源页面才容易要到摄像头）
     try { localStorage.setItem('tree-fname', myName); } catch(_){}
-    try { localStorage.setItem('tree-myconf', JSON.stringify(conf)); } catch(_){}
+    try { localStorage.setItem('tree-myconf', JSON.stringify(Object.assign({}, conf, { photos: rawPhotos }))); } catch(_){}
     try { sessionStorage.removeItem('mine-migrated'); } catch(_){}
 
     const page = /^https?:/i.test(LOCAL_BASE) ? (LOCAL_BASE + MY_PAGE) : SITE_URL;
-    let link = page + '#c=' + encConf(conf);
+    const BUDGET = 20000;
 
-    // 链接太长聊天软件会吞掉，超过 14000 字符就把照片去掉，保证一定发得出去
-    let droppedPhotos = false;
-    if (link.length > 14000 && conf.photos.length){
-      droppedPhotos = true;
-      conf.photos = [];
-      try { localStorage.setItem('tree-myconf', JSON.stringify({
-        name: myName, title: conf.title, palette: conf.palette,
-        photos: (photos.map(p => p.raw).filter(Boolean)),
-        letter: conf.letter, base: LOCAL_BASE
-      })); } catch(_){}
+    // 先按最好的画质试；网址太长就整体降一档（96→80→64px），照片一张都不丢
+    let link = page + '#c=' + encConf(conf);
+    for (const [size, q] of [[96, 0.44], [80, 0.40], [64, 0.36]]){
+      const set = await Promise.all(rawPhotos.map(d => shrinkPhoto(d, size, q)));
+      conf.photos = set;
+      link = page + '#c=' + encConf(conf);
+      if (link.length <= BUDGET) break;
+    }
+
+    // 压到最小还是太长：从最后一张开始少带，能带几张带几张，别一下全丢
+    const total = rawPhotos.length;
+    while (link.length > BUDGET && conf.photos.length > 0){
+      conf.photos.pop();
       link = page + '#c=' + encConf(conf);
     }
+    const kept = conf.photos.length, dropped = total - kept;
 
     // 打开这个网址（优先用之前预开的小窗，避免被当成弹窗拦掉）
     let opened = false;
@@ -1846,9 +1875,15 @@ async function saveMyPage(nameIn){
 
     // 把网址显示出来，方便复制转发
     linkUrlEl.value = link;
-    linkTipEl.textContent = droppedPhotos
-      ? '照片太多，链接会超出聊天软件的长度，这次只带了名字和配色（照片仍在你本机这份里）。'
-      : '复制下面的网址就能转发，别人打开看到的就是你现在这棵树。';
+    if (dropped === 0){
+      linkTipEl.textContent = kept
+        ? `已把你挂的 ${kept} 张照片一起带上了。复制下面的网址就能转发，别人打开看到的就是你现在这棵树。`
+        : '复制下面的网址就能转发，别人打开看到的就是你现在这棵树。';
+    } else if (kept === 0){
+      linkTipEl.textContent = '照片太多，网址会超出聊天软件的长度，这次只带了名字、配色和信（照片仍在你本机这份里）。想全部照片都带上，可以先少挂几张再保存。';
+    } else {
+      linkTipEl.textContent = `共 ${total} 张照片，网址放不下这么多，这次带了前 ${kept} 张（其余只在你本机这份里）。`;
+    }
     linkDlg.classList.add('show');
 
     if (!opened) toast('浏览器拦了新标签页，网址在弹窗里，复制到地址栏就能打开。', 8000);
