@@ -129,7 +129,7 @@
   #letter.docked .ltag{font-size:9px;letter-spacing:.32em;margin-bottom:10px}
   #letter.docked .lmain{font-size:clamp(19px,2.75vw,32px);line-height:1.72;letter-spacing:.02em}
   #letter.docked .lmain + .lmain{margin-top:4px}
-  #letter.docked .lbody{margin:14px 0 0;max-width:none;font-size:clamp(12px,1.45vw,15.5px);line-height:1.9}
+  #letter.docked .lbody{margin:14px 0 0;max-width:min(32vw,330px);font-size:clamp(12px,1.45vw,15.5px);line-height:1.9}
   #letter.docked .lsign{margin-top:12px;font-size:clamp(12px,1.8vw,17px)}
   #letter.docked .ltips{display:none}
   #letter.docked .lpaper{cursor:pointer;pointer-events:auto}
@@ -2218,12 +2218,8 @@ function animate(){
   rotY += (rotTarget - rotY) * Math.min(1, dt * (spinVel > 2 ? 40 : 6));
   world.rotation.y = rotY;
 
-  // 信靠到左边时，整棵树往右让一点，避免字压在树上（手机上树本来占满屏，就不挪了）
-  const dockedNow = letterEl.classList.contains('docked');
-  const shiftPx = (dockedNow && innerWidth >= 640) ? Math.min(innerWidth * 0.1, 150) : 0;
-  const worldPerPx = (2 * camDist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / innerHeight;
-  const shiftWant = shiftPx * worldPerPx;
-  world.position.x += (shiftWant - world.position.x) * Math.min(1, dt * 3.5);
+  // 树始终居中，不随信移动
+  world.position.x += (0 - world.position.x) * Math.min(1, dt * 3.5);
 
   // 照片：树上小照片 ↔ 镜头前调出（一次一张）
   updatePhotos(dt, rotY, spread, textMix);
