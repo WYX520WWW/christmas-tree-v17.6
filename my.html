@@ -115,6 +115,33 @@
   #letter.show [data-k="body"]{animation-delay:.72s}
   #letter.show [data-k="sign"]{animation-delay:.92s}
   body.stealth #letter{opacity:0 !important;pointer-events:none !important}
+
+  /* 信读完就靠在圣诞树左边，变成常驻的小字，不再消失 */
+  #letter{--lw:min(92vw,620px)}
+  #letter.docked{background:transparent;align-items:flex-start;justify-content:flex-start;
+                 padding:clamp(70px,13vh,150px) 4vw 12vh max(4vw,18px);pointer-events:none}
+  #letter.docked .lpaper{max-width:min(36vw,340px);text-align:left;padding:0;animation:lDock .6s both;
+                 text-shadow:0 2px 12px rgba(0,0,0,.92),0 0 3px rgba(0,0,0,.7)}
+  #letter.docked .lpaper::before{opacity:.92;filter:blur(26px);
+                 background:radial-gradient(closest-side,rgba(3,6,14,.88),rgba(3,6,14,.55) 58%,transparent 80%)}
+  #letter.docked .ltop{font-size:clamp(13px,1.7vw,18px)}
+  #letter.docked .lrule{width:100%;margin:8px 0}
+  #letter.docked .ltag{font-size:8px;letter-spacing:.3em;margin-bottom:8px}
+  #letter.docked .lmain{font-size:clamp(15px,2.1vw,23px);line-height:1.75;letter-spacing:.02em}
+  #letter.docked .lmain + .lmain{margin-top:2px}
+  #letter.docked .lbody{margin:12px 0 0;max-width:none;font-size:clamp(10px,1.15vw,12px);line-height:1.9}
+  #letter.docked .lsign{margin-top:10px;font-size:clamp(10px,1.4vw,13px)}
+  #letter.docked .ltips{display:none}
+  #letter.docked .lpaper{cursor:pointer;pointer-events:auto}
+  body.readonly #letter.docked .lpaper{pointer-events:none;cursor:default}
+  @keyframes lDock{from{opacity:0;transform:translateX(-16px)}to{opacity:1;transform:none}}
+  @media (max-width:640px){
+    #letter.docked{padding:72px 10px 10vh 12px}
+    #letter.docked .lpaper{max-width:58vw}
+    #letter.docked .lmain{font-size:15px}
+    #letter.docked .lbody{font-size:10px;line-height:1.8}
+    #letter.docked .lsign{font-size:10.5px}
+  }
   /* 专属网页（只读）：所有按钮、提示、改字入口都不出现，只留信和树 */
   body.readonly .dock,
   body.readonly #hint,
@@ -192,7 +219,7 @@
   <div class="ltips">
     <span class="lbtn" id="lEdit">改字</span>
     <span class="lbtn" id="lDone" style="display:none">完成</span>
-    <span id="lHint">轻点空白处收起</span>
+    <span id="lHint">轻点一下，信会靠到树左边</span>
   </div>
 </div>
 
@@ -1984,14 +2011,37 @@ function saveLetterLocal(){
 function showLetter(delay){
   if (letterShown) return;
   letterShown = true;
-  setTimeout(() => letterEl.classList.add('show'), delay || 0);
+  setTimeout(() => {
+    letterEl.classList.add('show');
+    // 看完自己靠到左边去，不用点
+    setTimeout(autoDockLetter, 7000);
+  }, delay || 0);
 }
-function hideLetter(){
+/* 靠到圣诞树左边常驻（不是关掉） */
+function dockLetter(){
   if (!letterEl.classList.contains('show')) return;
+  if (letterEl.classList.contains('docked')) return;
   stopEditLetter();
-  letterEl.classList.remove('show');
+  letterEl.classList.add('docked');
   if (!READ_ONLY) saveLetterLocal();
-  if (!startToastDone){ startToastDone = true; setTimeout(startToast, 600); }
+  if (!startToastDone){
+    startToastDone = true;
+    setTimeout(startToast, 700);
+  }
+  if (READ_ONLY && !handActive){
+    setTimeout(() => { if (!handActive) enableGesture(); }, 1200);
+  }
+}
+function autoDockLetter(){
+  if (!letterEl.classList.contains('show')) return;
+  if (letterEl.classList.contains('docked')) return;
+  if (letterEl.classList.contains('editing')) return;
+  dockLetter();
+}
+/* 点一下左边的小字，摊回中间（只有自己的编辑页可以） */
+function expandLetter(){
+  if (READ_ONLY) return;
+  letterEl.classList.remove('docked');
 }
 function startEditLetter(){
   if (READ_ONLY) return;
@@ -2007,7 +2057,7 @@ function stopEditLetter(){
   letterEl.classList.remove('editing');
   lEditBtn.style.display = '';
   lDoneBtn.style.display = 'none';
-  lHintEl.textContent = '轻点空白处收起';
+  lHintEl.textContent = '轻点一下，信会靠到树左边';
   letterEl.querySelectorAll('[data-k]').forEach(el => el.removeAttribute('contenteditable'));
 }
 lEditBtn.addEventListener('click', e => { e.stopPropagation(); startEditLetter(); });
@@ -2020,15 +2070,20 @@ lDoneBtn.addEventListener('click', e => {
 letterEl.addEventListener('click', e => {
   if (letterEl.classList.contains('editing')) return;
   if (e.target.closest('.ltips')) return;
-  hideLetter();
+  if (letterEl.classList.contains('docked')){
+    expandLetter();          // 只读成品页里是空操作，点了没有副作用
+    return;
+  }
+  dockLetter();
 });
 addEventListener('keydown', e => {
   if (!letterEl.classList.contains('show')) return;
   if (letterEl.classList.contains('editing')) return;
+  if (letterEl.classList.contains('docked')) return;   // 已经靠边了，键盘还给圣诞树用
   if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape'){
     e.preventDefault();
     e.stopPropagation();
-    hideLetter();
+    dockLetter();
   }
 }, true);
 
