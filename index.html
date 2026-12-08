@@ -120,27 +120,28 @@
   #letter{--lw:min(92vw,620px)}
   #letter.docked{background:transparent;align-items:flex-start;justify-content:flex-start;
                  padding:clamp(70px,13vh,150px) 4vw 12vh max(4vw,18px);pointer-events:none}
-  #letter.docked .lpaper{max-width:min(36vw,340px);text-align:left;padding:0;animation:lDock .6s both;
+  #letter.docked .lpaper{max-width:min(44vw,440px);text-align:left;padding:0;animation:lDock .6s both;
                  text-shadow:0 2px 12px rgba(0,0,0,.92),0 0 3px rgba(0,0,0,.7)}
   #letter.docked .lpaper::before{opacity:.92;filter:blur(26px);
                  background:radial-gradient(closest-side,rgba(3,6,14,.88),rgba(3,6,14,.55) 58%,transparent 80%)}
-  #letter.docked .ltop{font-size:clamp(13px,1.7vw,18px)}
-  #letter.docked .lrule{width:100%;margin:8px 0}
-  #letter.docked .ltag{font-size:8px;letter-spacing:.3em;margin-bottom:8px}
-  #letter.docked .lmain{font-size:clamp(15px,2.1vw,23px);line-height:1.75;letter-spacing:.02em}
-  #letter.docked .lmain + .lmain{margin-top:2px}
-  #letter.docked .lbody{margin:12px 0 0;max-width:none;font-size:clamp(10px,1.15vw,12px);line-height:1.9}
-  #letter.docked .lsign{margin-top:10px;font-size:clamp(10px,1.4vw,13px)}
+  #letter.docked .ltop{font-size:clamp(16px,2.1vw,23px)}
+  #letter.docked .lrule{width:100%;margin:10px 0}
+  #letter.docked .ltag{font-size:9px;letter-spacing:.32em;margin-bottom:10px}
+  #letter.docked .lmain{font-size:clamp(19px,2.75vw,32px);line-height:1.72;letter-spacing:.02em}
+  #letter.docked .lmain + .lmain{margin-top:4px}
+  #letter.docked .lbody{margin:14px 0 0;max-width:none;font-size:clamp(12px,1.45vw,15.5px);line-height:1.9}
+  #letter.docked .lsign{margin-top:12px;font-size:clamp(12px,1.8vw,17px)}
   #letter.docked .ltips{display:none}
   #letter.docked .lpaper{cursor:pointer;pointer-events:auto}
   body.readonly #letter.docked .lpaper{pointer-events:none;cursor:default}
   @keyframes lDock{from{opacity:0;transform:translateX(-16px)}to{opacity:1;transform:none}}
   @media (max-width:640px){
-    #letter.docked{padding:72px 10px 10vh 12px}
-    #letter.docked .lpaper{max-width:58vw}
-    #letter.docked .lmain{font-size:15px}
-    #letter.docked .lbody{font-size:10px;line-height:1.8}
-    #letter.docked .lsign{font-size:10.5px}
+    #letter.docked{padding:74px 10px 10vh 12px}
+    #letter.docked .lpaper{max-width:68vw}
+    #letter.docked .lmain{font-size:20px}
+    #letter.docked .lbody{font-size:12.5px;line-height:1.85}
+    #letter.docked .lsign{font-size:13.5px}
+    #letter.docked .ltop{font-size:17px}
   }
   /* 专属网页（只读）：所有按钮、提示、改字入口都不出现，只留信和树 */
   body.readonly .dock,
@@ -2216,6 +2217,13 @@ function animate(){
   // 高速旋转时提高跟随速度，否则会被平滑掉、看着不快
   rotY += (rotTarget - rotY) * Math.min(1, dt * (spinVel > 2 ? 40 : 6));
   world.rotation.y = rotY;
+
+  // 信靠到左边时，整棵树往右让一点，避免字压在树上（手机上树本来占满屏，就不挪了）
+  const dockedNow = letterEl.classList.contains('docked');
+  const shiftPx = (dockedNow && innerWidth >= 640) ? Math.min(innerWidth * 0.1, 150) : 0;
+  const worldPerPx = (2 * camDist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / innerHeight;
+  const shiftWant = shiftPx * worldPerPx;
+  world.position.x += (shiftWant - world.position.x) * Math.min(1, dt * 3.5);
 
   // 照片：树上小照片 ↔ 镜头前调出（一次一张）
   updatePhotos(dt, rotY, spread, textMix);
