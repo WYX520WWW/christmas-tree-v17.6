@@ -919,17 +919,34 @@ function updateCaption(){
   }
 }
 
+const _edge = new THREE.Vector3();
+const _single = new THREE.Vector3();
+// 弹出的大照片：摆在树的右边（树左边留给那封信），太窄的屏上贴着右边、不出屏
+function singlePhotoPos(aspect){
+  const y = 1.45;
+  const r = TREE_R * (1 - (y - BASE_Y) / TREE_H);
+  camera.updateMatrixWorld();
+  _edge.set(r, y, 0).project(camera);
+  const fRight = _edge.x;                                   // 树右边缘在屏幕上的位置（-1~1）
+  const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.max(0.5, camera.position.z - 5.2);
+  const vw = 2 * halfH * camera.aspect;                     // 照片所在平面的可见宽度
+  const wNdc = (2 * PHOTO_H_OUT * aspect) / vw;             // 照片宽度占屏幕的比例
+  let left = Math.min(fRight + 0.05, 0.96 - wNdc);
+  left = Math.max(left, -0.96);
+  _single.set((left + wNdc / 2) * (vw / 2), y, 5.2);
+  return _single;
+}
+
 function updatePhotos(dt, rotAngle, spreadAmt, textAmt){
-  const single = new THREE.Vector3(0, 1.25, 5.2);   // 单张放大时固定在镜头中间
   for (let i = 0; i < photos.length; i++){
     const ph = photos[i];
     if (!ph.spr) continue;                          // 贴图还没加载完
     const want = (photoOpen && i === photoIndex) ? 1 : 0;
     ph.k += (want - ph.k) * Math.min(1, dt * 5);
 
-    // 世界坐标：树上位置会跟着树一起转，放大时固定在镜头前
+    // 世界坐标：树上位置会跟着树一起转，放大时固定在树的右边
     _pv.copy(ph.home).applyAxisAngle(Y_AXIS, rotAngle);
-    _pv.lerp(single, ph.k);
+    _pv.lerp(singlePhotoPos(ph.aspect), ph.k);
     _pv.applyAxisAngle(Y_AXIS, -rotAngle);          // 转回 world 局部坐标
     ph.spr.position.copy(_pv);
 
