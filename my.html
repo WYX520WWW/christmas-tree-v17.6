@@ -769,7 +769,7 @@ const photoFile = document.getElementById('filePhoto');
 let photoMode = 'replace';      // replace = 换照片，append = 追加
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
-const PHOTO_H_MINI = 0.36;      // 挂在树上时的高度（很小）
+const PHOTO_H_MINI = 0.60;      // 挂在树上时的高度（小挂珠）
 const PHOTO_H_OUT  = 2.80;      // 单张放大时的高度
 let photoIndex = 0;             // 当前正在看第几张
 
@@ -794,41 +794,116 @@ function addPhotoFromSrc(src){
   loadPhoto(src, false, true);
 }
 
+function rrect(g, x, y, w, h, r){
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+// 挂在树上的小挂珠：圆形暖光泡，里面是照片（参考视频里的星星泡泡）
+function makeBauble(img){
+  const S = 256, c = S / 2, R = S * 0.355;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  // 外圈光晕
+  const halo = g.createRadialGradient(c, c, R * 0.8, c, c, S * 0.5);
+  halo.addColorStop(0,    'rgba(255,236,186,.92)');
+  halo.addColorStop(0.38, 'rgba(255,204,124,.40)');
+  halo.addColorStop(1,    'rgba(255,180,90,0)');
+  g.fillStyle = halo;
+  g.beginPath(); g.arc(c, c, S * 0.5, 0, Math.PI * 2); g.fill();
+  // 圆里放照片（按短边居中裁）
+  g.save();
+  g.beginPath(); g.arc(c, c, R, 0, Math.PI * 2); g.clip();
+  const s = Math.min(img.width || 1, img.height || 1);
+  g.drawImage(img, ((img.width || 1) - s) / 2, ((img.height || 1) - s) / 2, s, s,
+              c - R, c - R, R * 2, R * 2);
+  const vg = g.createRadialGradient(c, c, R * 0.62, c, c, R);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(12,8,4,.34)');
+  g.fillStyle = vg;
+  g.fillRect(c - R, c - R, R * 2, R * 2);
+  // 一点点暖光，让照片像被灯串照着
+  g.fillStyle = 'rgba(255,200,120,.10)';
+  g.fillRect(c - R, c - R, R * 2, R * 2);
+  g.restore();
+  // 金环
+  const ring = g.createLinearGradient(c - R, c - R, c + R, c + R);
+  ring.addColorStop(0, '#fffaea');
+  ring.addColorStop(0.45, '#ffd68f');
+  ring.addColorStop(1, '#b07e36');
+  g.shadowColor = 'rgba(255,206,138,.9)';
+  g.shadowBlur = S * 0.07;
+  g.strokeStyle = ring;
+  g.lineWidth = S * 0.042;
+  g.beginPath(); g.arc(c, c, R, 0, Math.PI * 2); g.stroke();
+  g.shadowBlur = 0;
+  // 玻璃高光
+  g.beginPath();
+  g.ellipse(c - R * 0.34, c - R * 0.44, R * 0.30, R * 0.16, -0.55, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(255,255,255,.42)';
+  g.fill();
+  return cv;
+}
+// 放大看的样子：镶一圈金边的相框
+function makeFramed(img, aspect){
+  const hp = 420;
+  const wp = Math.max(60, Math.round(hp * Math.min(2, Math.max(0.4, aspect))));
+  const pad = 26, m = 10;
+  const cv = document.createElement('canvas');
+  cv.width = wp + pad * 2 + m * 2;
+  cv.height = hp + pad * 2 + m * 2;
+  const g = cv.getContext('2d');
+  const x = m, y = m, w = cv.width - m * 2, h = cv.height - m * 2;
+  g.shadowColor = 'rgba(255,206,138,.85)';
+  g.shadowBlur = 16;
+  const grd = g.createLinearGradient(x, y, x + w, y + h);
+  grd.addColorStop(0, '#fff7e0');
+  grd.addColorStop(0.34, '#f3c97b');
+  grd.addColorStop(0.66, '#c4913f');
+  grd.addColorStop(1, '#ffe9b6');
+  g.fillStyle = grd;
+  rrect(g, x, y, w, h, 12);
+  g.fill();
+  g.shadowBlur = 0;
+  // 内白衬
+  g.fillStyle = 'rgba(255,251,242,.94)';
+  rrect(g, x + pad * 0.42, y + pad * 0.42, w - pad * 0.84, h - pad * 0.84, 7);
+  g.fill();
+  // 照片
+  g.save();
+  rrect(g, x + pad, y + pad, w - pad * 2, h - pad * 2, 3);
+  g.clip();
+  g.drawImage(img, x + pad, y + pad, w - pad * 2, h - pad * 2);
+  g.restore();
+  // 四角小金星
+  g.fillStyle = 'rgba(255,240,196,.95)';
+  const pts = [[x + 14, y + 14], [x + w - 14, y + 14], [x + 14, y + h - 14], [x + w - 14, y + h - 14]];
+  for (const [px, py] of pts){
+    g.beginPath();
+    for (let k = 0; k < 4; k++){
+      const a = k * Math.PI / 2;
+      g.lineTo(px + Math.cos(a) * 7, py + Math.sin(a) * 7);
+      g.lineTo(px + Math.cos(a + Math.PI / 4) * 2.4, py + Math.sin(a + Math.PI / 4) * 2.4);
+    }
+    g.closePath(); g.fill();
+  }
+  return cv;
+}
+
 function loadPhoto(src, revoke, asRaw){
   const img = new Image();
   // 先占位记录，尺寸和照片数立刻生效，贴图加载完成后再补 sprite
-  const rec = { spr: null, home: photoHome(), k: 0, aspect: 1, raw: null };
+  const rec = { spr: null, home: photoHome(), k: 0, aspect: 1, raw: null,
+                far: new THREE.Vector3(rnd(-7.5, 7.5), rnd(-4.5, 6.5), rnd(-3, 4)) };
   if (asRaw) rec.raw = src;          // 从配置里带过来的照片，留着原样，再保存时不会丢
   photos.push(rec);
   img.onload = () => {
-    // 画成带圆角和细边框的小相框，挂在树上更像挂饰
-    const longSide = 320;
     const aspect = (img.width || 1) / (img.height || 1);
-    const W = aspect >= 1 ? longSide : Math.round(longSide * aspect);
-    const H = aspect >= 1 ? Math.round(longSide / aspect) : longSide;
-    const cv = document.createElement('canvas');
-    cv.width = W; cv.height = H;
-    const g = cv.getContext('2d');
-    const r = Math.min(W, H) * 0.08;
-    const pad = Math.max(3, Math.round(Math.min(W, H) * 0.035));
-    const roundRect = (x, y, w, h, rr) => {
-      g.beginPath();
-      g.moveTo(x + rr, y);
-      g.arcTo(x + w, y, x + w, y + h, rr);
-      g.arcTo(x + w, y + h, x, y + h, rr);
-      g.arcTo(x, y + h, x, y, rr);
-      g.arcTo(x, y, x + w, y, rr);
-      g.closePath();
-    };
-    g.save();
-    roundRect(0, 0, W, H, r);
-    g.clip();
-    g.drawImage(img, 0, 0, W, H);
-    roundRect(pad, pad, W - pad * 2, H - pad * 2, r * 0.7);
-    g.lineWidth = pad;
-    g.strokeStyle = 'rgba(255,246,232,.92)';
-    g.stroke();
-    g.restore();
 
     // 另存一份不带相框的小图，「保存」时写进新页面用
     try {
@@ -840,18 +915,38 @@ function loadPhoto(src, revoke, asRaw){
       rec.raw = rc.toDataURL('image/jpeg', 0.82);
     } catch(_){}
 
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.needsUpdate = true;
-    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
-    const spr = new THREE.Sprite(mat);
-    spr.scale.set(PHOTO_H_MINI * aspect, PHOTO_H_MINI, 1);
-    spr.position.copy(rec.home);
-    spr.renderOrder = 3;
-    world.add(spr);
+    // 两套贴图：小挂珠（圆泡）＋ 放大时的金框相片
+    const cvMini = makeBauble(img);
+    const cvBig  = makeFramed(img, aspect);
+    const mk = cv => {
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.needsUpdate = true;
+      return t;
+    };
+    rec.texMini = mk(cvMini);
+    rec.texBig  = mk(cvBig);
+    rec.aspect  = cvBig.width / cvBig.height;
+    rec.aspectMini = 1;
 
-    rec.spr = spr;
-    rec.aspect = aspect;
+    rec.sprMini = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: rec.texMini, transparent: true, depthWrite: false
+    }));
+    rec.sprMini.scale.set(PHOTO_H_MINI, PHOTO_H_MINI, 1);
+    rec.sprMini.position.copy(rec.home);
+    rec.sprMini.renderOrder = 3;
+    world.add(rec.sprMini);
+
+    rec.sprBig = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: rec.texBig, transparent: true, depthWrite: false, opacity: 0
+    }));
+    rec.sprBig.scale.set(PHOTO_H_MINI * rec.aspect, PHOTO_H_MINI, 1);
+    rec.sprBig.position.copy(rec.home);
+    rec.sprBig.renderOrder = 4;
+    rec.sprBig.visible = false;
+    world.add(rec.sprBig);
+
+    rec.spr = rec.sprMini;          // 点击命中 / 兼容旧逻辑
     if (revoke) URL.revokeObjectURL(src);
   };
   img.onerror = () => {
@@ -865,10 +960,13 @@ function loadPhoto(src, revoke, asRaw){
 
 function clearPhotos(){
   for (const ph of photos){
-    if (!ph.spr) continue;
-    world.remove(ph.spr);
-    if (ph.spr.material.map) ph.spr.material.map.dispose();
-    ph.spr.material.dispose();
+    for (const s of [ph.sprMini, ph.sprBig]){
+      if (!s) continue;
+      world.remove(s);
+      if (s.material.map) s.material.map.dispose();
+      s.material.dispose();
+    }
+    ph.sprMini = ph.sprBig = ph.spr = null;
   }
   photos.length = 0;
   photoIndex = 0;
@@ -906,6 +1004,7 @@ photoFile.addEventListener('change', () => {
 
 // 每帧把照片从树面 / 镜头前两种位置之间过渡（一次只出现一张）
 const _pv = new THREE.Vector3();
+const _hv = new THREE.Vector3();
 const pcapEl = document.getElementById('pcap');
 let capText = '';
 function updateCaption(){
@@ -937,27 +1036,39 @@ function singlePhotoPos(aspect){
   return _single;
 }
 
+let photoT = 0;
 function updatePhotos(dt, rotAngle, spreadAmt, textAmt){
+  photoT += dt;
+  const base = 1 - textAmt;                        // 成字 / 爱心时让位
   for (let i = 0; i < photos.length; i++){
     const ph = photos[i];
-    if (!ph.spr) continue;                          // 贴图还没加载完
+    if (!ph.sprMini) continue;                      // 贴图还没加载完
     const want = (photoOpen && i === photoIndex) ? 1 : 0;
     ph.k += (want - ph.k) * Math.min(1, dt * 5);
 
     // 世界坐标：树上位置会跟着树一起转，放大时固定在树的右边
-    _pv.copy(ph.home).applyAxisAngle(Y_AXIS, rotAngle);
+    // 粒子散成星海时，挂珠飘开，散落到星空里
+    _hv.copy(ph.home).lerp(ph.far, Math.min(1, spreadAmt) * 0.92);
+    _pv.copy(_hv).applyAxisAngle(Y_AXIS, rotAngle);
     _pv.lerp(singlePhotoPos(ph.aspect), ph.k);
     _pv.applyAxisAngle(Y_AXIS, -rotAngle);          // 转回 world 局部坐标
-    ph.spr.position.copy(_pv);
+    _pv.y += Math.sin(photoT * 0.8 + i * 1.7) * 0.09 * Math.max(spreadAmt, ph.k * 0.2);
+    ph.sprMini.position.copy(_pv);
+    ph.sprBig.position.copy(_pv);
 
-    const sc = PHOTO_H_MINI + (PHOTO_H_OUT - PHOTO_H_MINI) * ph.k;
-    ph.spr.scale.set(sc * ph.aspect, sc, 1);
+    const sc = (PHOTO_H_MINI + (PHOTO_H_OUT - PHOTO_H_MINI) * ph.k) * (1 + 0.4 * Math.min(1, spreadAmt) * (1 - ph.k));
+    ph.sprMini.scale.set(sc, sc, 1);
+    ph.sprBig.scale.set(sc * ph.aspect, sc, 1);
 
-    // 树散开 / 成字时藏起来，避免照片悬在半空
-    const op = Math.max(ph.k, 1 - spreadAmt) * (1 - textAmt);
-    ph.spr.material.opacity = op;
-    ph.spr.visible = op > 0.02;
-    ph.spr.material.depthTest = ph.k < 0.4;
+    // 小挂珠与金框相片互相淡入淡出，散成星海时仍然亮着
+    const opMini = base * (1 - ph.k);
+    ph.sprMini.material.opacity = opMini;
+    ph.sprMini.visible = opMini > 0.02;
+
+    const opBig = base * ph.k;
+    ph.sprBig.material.opacity = opBig;
+    ph.sprBig.visible = opBig > 0.02;
+    ph.sprBig.material.depthTest = ph.k < 0.4;
   }
 }
 
@@ -1077,7 +1188,7 @@ canvas.addEventListener('click', e => {
     const wp = new THREE.Vector3();
     let best = -1, bd = 1e9;
     for (let i = 0; i < photos.length; i++){
-      const spr = photos[i].spr;
+      const spr = photos[i].sprMini;
       if (!spr) continue;
       spr.getWorldPosition(wp);
       const v = wp.clone().project(camera);
