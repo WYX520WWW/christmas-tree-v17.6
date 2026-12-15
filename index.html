@@ -898,8 +898,7 @@ function makeFramed(img, aspect){
 function loadPhoto(src, revoke, asRaw){
   const img = new Image();
   // 先占位记录，尺寸和照片数立刻生效，贴图加载完成后再补 sprite
-  const rec = { spr: null, home: photoHome(), k: 0, aspect: 1, raw: null,
-                far: new THREE.Vector3(rnd(-7.5, 7.5), rnd(-4.5, 6.5), rnd(-3, 4)) };
+  const rec = { spr: null, home: photoHome(), k: 0, aspect: 1, raw: null };
   if (asRaw) rec.raw = src;          // 从配置里带过来的照片，留着原样，再保存时不会丢
   photos.push(rec);
   img.onload = () => {
@@ -1004,7 +1003,6 @@ photoFile.addEventListener('change', () => {
 
 // 每帧把照片从树面 / 镜头前两种位置之间过渡（一次只出现一张）
 const _pv = new THREE.Vector3();
-const _hv = new THREE.Vector3();
 const pcapEl = document.getElementById('pcap');
 let capText = '';
 function updateCaption(){
@@ -1040,6 +1038,8 @@ let photoT = 0;
 function updatePhotos(dt, rotAngle, spreadAmt, textAmt){
   photoT += dt;
   const base = 1 - textAmt;                        // 成字 / 爱心时让位
+  // 只有树聚起来时，树上才挂着小照片；散成星海时一起隐去
+  const treeAmt = THREE.MathUtils.clamp(1 - (spreadAmt - 0.12) * 1.7, 0, 1);
   for (let i = 0; i < photos.length; i++){
     const ph = photos[i];
     if (!ph.sprMini) continue;                      // 贴图还没加载完
@@ -1047,21 +1047,19 @@ function updatePhotos(dt, rotAngle, spreadAmt, textAmt){
     ph.k += (want - ph.k) * Math.min(1, dt * 5);
 
     // 世界坐标：树上位置会跟着树一起转，放大时固定在树的右边
-    // 粒子散成星海时，挂珠飘开，散落到星空里
-    _hv.copy(ph.home).lerp(ph.far, Math.min(1, spreadAmt) * 0.92);
-    _pv.copy(_hv).applyAxisAngle(Y_AXIS, rotAngle);
+    _pv.copy(ph.home).applyAxisAngle(Y_AXIS, rotAngle);
     _pv.lerp(singlePhotoPos(ph.aspect), ph.k);
     _pv.applyAxisAngle(Y_AXIS, -rotAngle);          // 转回 world 局部坐标
-    _pv.y += Math.sin(photoT * 0.8 + i * 1.7) * 0.09 * Math.max(spreadAmt, ph.k * 0.2);
+    _pv.y += Math.sin(photoT * 1.5 + i * 1.7) * 0.035 * (1 - ph.k);   // 挂在树上轻轻晃
     ph.sprMini.position.copy(_pv);
     ph.sprBig.position.copy(_pv);
 
-    const sc = (PHOTO_H_MINI + (PHOTO_H_OUT - PHOTO_H_MINI) * ph.k) * (1 + 0.4 * Math.min(1, spreadAmt) * (1 - ph.k));
+    const sc = PHOTO_H_MINI + (PHOTO_H_OUT - PHOTO_H_MINI) * ph.k;
     ph.sprMini.scale.set(sc, sc, 1);
     ph.sprBig.scale.set(sc * ph.aspect, sc, 1);
 
-    // 小挂珠与金框相片互相淡入淡出，散成星海时仍然亮着
-    const opMini = base * (1 - ph.k);
+    // 小挂珠只在树成形时出现；放大看的那张不受影响
+    const opMini = base * (1 - ph.k) * treeAmt;
     ph.sprMini.material.opacity = opMini;
     ph.sprMini.visible = opMini > 0.02;
 
