@@ -761,7 +761,7 @@ world.add(glow);
 
 /* ---------- 挂照片：极小照片挂在树上，「L」手势调出 ---------- */
 const photos = [];              // {spr, home, homeScale, k}
-const MAX_PHOTOS = 9;
+const MAX_PHOTOS = 30;
 let photoOpen = false;
 const photoBtn  = document.getElementById('btnPhoto');
 const addPhotoBtn = document.getElementById('btnAddPhoto');
@@ -778,10 +778,14 @@ function nextPhoto(){
   photoIndex = (photoIndex + 1) % photos.length;
 }
 
-function photoHome(){
-  const y01  = rnd(0.16, 0.92);
+// 挂的位置错开一些，挂到 20、30 张也不会挤成一团
+function photoHome(idx){
+  const i = idx || 0;
+  const h1 = Math.abs(Math.sin(i * 127.1 + 11.7) * 43758.5453) % 1;
+  const h2 = Math.abs(Math.sin(i * 311.7 + 74.3) * 43758.5453) % 1;
+  const y01  = 0.09 + 0.84 * h1;
   const maxR = TREE_R * Math.pow(1 - y01, 0.86) * 1.05;
-  const a    = Math.random() * Math.PI * 2;
+  const a    = h2 * Math.PI * 2;
   return new THREE.Vector3(Math.cos(a) * maxR, BASE_Y + y01 * TREE_H, Math.sin(a) * maxR);
 }
 
@@ -898,7 +902,7 @@ function makeFramed(img, aspect){
 function loadPhoto(src, revoke, asRaw){
   const img = new Image();
   // 先占位记录，尺寸和照片数立刻生效，贴图加载完成后再补 sprite
-  const rec = { spr: null, home: photoHome(), k: 0, aspect: 1, raw: null };
+  const rec = { spr: null, home: photoHome(photos.length), k: 0, aspect: 1, raw: null };
   if (asRaw) rec.raw = src;          // 从配置里带过来的照片，留着原样，再保存时不会丢
   photos.push(rec);
   img.onload = () => {
@@ -993,7 +997,7 @@ photoFile.addEventListener('change', () => {
   refreshPhotoBtn();
 
   if (!files.length){
-    toast('最多挂 9 张照片', 3000);
+    toast(`最多挂 ${MAX_PHOTOS} 张照片`, 3000);
   } else if (replacing){
     toast(`已换成 ${files.length} 张新照片<br><small>比「L」看照片，食指弯一下换下一张；点「＋」继续加</small>`, 4000);
   } else {
@@ -1040,6 +1044,10 @@ function updatePhotos(dt, rotAngle, spreadAmt, textAmt){
   const base = 1 - textAmt;                        // 成字 / 爱心时让位
   // 只有树聚起来时，树上才挂着小照片；散成星海时一起隐去
   const treeAmt = THREE.MathUtils.clamp(1 - (spreadAmt - 0.12) * 1.7, 0, 1);
+  // 挂得多就把珠子自动缩小一点，免得挤在一起
+  const n = photos.length;
+  const miniK = n > 12 ? Math.max(0.62, 1 - (n - 12) * 0.021) : 1;
+  const miniH = PHOTO_H_MINI * miniK;
   for (let i = 0; i < photos.length; i++){
     const ph = photos[i];
     if (!ph.sprMini) continue;                      // 贴图还没加载完
@@ -1054,7 +1062,7 @@ function updatePhotos(dt, rotAngle, spreadAmt, textAmt){
     ph.sprMini.position.copy(_pv);
     ph.sprBig.position.copy(_pv);
 
-    const sc = PHOTO_H_MINI + (PHOTO_H_OUT - PHOTO_H_MINI) * ph.k;
+    const sc = miniH + (PHOTO_H_OUT - miniH) * ph.k;
     ph.sprMini.scale.set(sc, sc, 1);
     ph.sprBig.scale.set(sc * ph.aspect, sc, 1);
 
@@ -1955,7 +1963,7 @@ function decConf(txt){
 
 /* 分享用的照片：按尺寸和画质压一道，避免网址长到发不出去 */
 function shrinkPhoto(dataUrl, size, quality){
-  const S = size || 96, Q = quality || 0.44;
+  const S = size || 96, Q = quality || 0.5;
   return new Promise(res => {
     const img = new Image();
     img.onload = () => {
@@ -1966,7 +1974,10 @@ function shrinkPhoto(dataUrl, size, quality){
         const c = document.createElement('canvas');
         c.width = w; c.height = h;
         c.getContext('2d').drawImage(img, 0, 0, w, h);
-        res(c.toDataURL('image/jpeg', Q));
+        // webp 比 jpeg 小三成左右，同样的网址能多带几张照片
+        let out = c.toDataURL('image/webp', Q);
+        if (!/^data:image\/webp/.test(out)) out = c.toDataURL('image/jpeg', Q);
+        res(out);
       } catch(_){ res(dataUrl); }
     };
     img.onerror = () => res(dataUrl);
@@ -1998,11 +2009,11 @@ async function saveMyPage(nameIn){
     try { sessionStorage.removeItem('mine-migrated'); } catch(_){}
 
     const page = /^https?:/i.test(LOCAL_BASE) ? (LOCAL_BASE + MY_PAGE) : SITE_URL;
-    const BUDGET = 20000;
+    const BUDGET = 36000;
 
-    // 先按最好的画质试；网址太长就整体降一档（96→80→64px），照片一张都不丢
+    // 先按最好的画质试；网址太长就整体降一档（96→32px），尽量一张都不丢
     let link = page + '#c=' + encConf(conf);
-    for (const [size, q] of [[96, 0.44], [80, 0.40], [64, 0.36]]){
+    for (const [size, q] of [[128, 0.62], [104, 0.58], [88, 0.55], [72, 0.5], [60, 0.48], [50, 0.45], [42, 0.42], [34, 0.4], [26, 0.36], [20, 0.32]]){
       const set = await Promise.all(rawPhotos.map(d => shrinkPhoto(d, size, q)));
       conf.photos = set;
       link = page + '#c=' + encConf(conf);
