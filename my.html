@@ -807,6 +807,30 @@ function rrect(g, x, y, w, h, r){
   g.arcTo(x, y, x + w, y, r);
   g.closePath();
 }
+// 小图放大后发虚，给照片区做一道轻锐化，看起来更清楚
+function sharpenRect(g, x, y, w, h, amt){
+  try {
+    const X = Math.max(0, Math.round(x)), Y = Math.max(0, Math.round(y));
+    const W = Math.min(g.canvas.width - X, Math.round(w));
+    const H = Math.min(g.canvas.height - Y, Math.round(h));
+    if (W < 3 || H < 3) return;
+    const img = g.getImageData(X, Y, W, H);
+    const src = new Uint8ClampedArray(img.data);
+    const out = img.data;
+    const k = amt || 0.55;
+    for (let yy = 1; yy < H - 1; yy++){
+      for (let xx = 1; xx < W - 1; xx++){
+        const i = (yy * W + xx) * 4;
+        for (let c = 0; c < 3; c++){
+          const p = i + c;
+          const blur = (src[p - 4] + src[p + 4] + src[p - W * 4] + src[p + W * 4]) * 0.25;
+          out[p] = src[p] + (src[p] - blur) * k;
+        }
+      }
+    }
+    g.putImageData(img, X, Y);
+  } catch(_){}
+}
 // 挂在树上的小挂珠：圆形暖光泡，里面是照片（参考视频里的星星泡泡）
 function makeBauble(img){
   const S = 256, c = S / 2, R = S * 0.355;
@@ -826,6 +850,7 @@ function makeBauble(img){
   const s = Math.min(img.width || 1, img.height || 1);
   g.drawImage(img, ((img.width || 1) - s) / 2, ((img.height || 1) - s) / 2, s, s,
               c - R, c - R, R * 2, R * 2);
+  sharpenRect(g, c - R * 0.7, c - R * 0.7, R * 1.4, R * 1.4, 0.5);
   const vg = g.createRadialGradient(c, c, R * 0.62, c, c, R);
   vg.addColorStop(0, 'rgba(0,0,0,0)');
   vg.addColorStop(1, 'rgba(12,8,4,.34)');
@@ -883,6 +908,8 @@ function makeFramed(img, aspect){
   rrect(g, x + pad, y + pad, w - pad * 2, h - pad * 2, 3);
   g.clip();
   g.drawImage(img, x + pad, y + pad, w - pad * 2, h - pad * 2);
+  // 放大看的时候照片是被拉大的，锐化一道免得糊（内缩几像素，别碰到圆角）
+  sharpenRect(g, x + pad + 3, y + pad + 3, w - pad * 2 - 6, h - pad * 2 - 6, 0.62);
   g.restore();
   // 四角小金星
   g.fillStyle = 'rgba(255,240,196,.95)';
@@ -1949,40 +1976,173 @@ const SITE_URL = 'https://wyx520www.github.io/christmas-tree-v17.6/index.html';
 const MY_PAGE  = 'my.html';                 // 可转发的专属页面（内容与首页相同，只多读了链接里的配置）
 let pendingWin = null;          // 保存时先开的新窗口，免得被浏览器拦成弹窗
 
-/* 把配置塞进网址：#c=<base64url(JSON)> */
-function encConf(obj){
-  const s = JSON.stringify(obj);
-  const b = btoa(unescape(encodeURIComponent(s)));
-  return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+/* 把配置塞进网址：#c=<base64url(JSON)>[~<base64url(照片二进制)>]
+   照片单独拼成一段二进制、只编一次 base64；比把 dataURL 字符串塞进 JSON 再编一次省掉四分之一的长度 */
+function bytesToB64(u8){
+  let bin = '';
+  const CH = 0x8000;
+  for (let i = 0; i < u8.length; i += CH){
+    bin += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+  }
+  return btoa(bin);
 }
-function decConf(txt){
+function b64ToBytes(txt){
   let s = String(txt).replace(/-/g, '+').replace(/_/g, '/');
   while (s.length % 4) s += '=';
-  return JSON.parse(decodeURIComponent(escape(atob(s))));
+  const bin = atob(s);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
+function url64(u8){
+  return bytesToB64(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function encConf(obj, binBytes){
+  const b = url64(new TextEncoder().encode(JSON.stringify(obj)));
+  if (!binBytes || !binBytes.length) return b;
+  return b + '~' + url64(binBytes);
+}
+function decConf(txt){
+  let s0 = String(txt), binTxt = '';
+  const cut = s0.indexOf('~');
+  if (cut >= 0){ binTxt = s0.slice(cut + 1); s0 = s0.slice(0, cut); }
+  let s = s0.replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  const obj = JSON.parse(decodeURIComponent(escape(atob(s))));
+  // 照片二进制：按每张记录的字节数切开，做成 blob 网址交给图片加载
+  if (binTxt && Array.isArray(obj.photos) && obj.photos.some(p => p && typeof p === 'object')){
+    let bytes = new Uint8Array(0);
+    try { bytes = b64ToBytes(binTxt); } catch(_){ bytes = new Uint8Array(0); }
+    let off = 0;
+    obj.photos = obj.photos.map(p => {
+      if (typeof p === 'string') return p;             // 老格式：直接是 dataURL
+      const n = Math.max(0, (p && p.n) || 0);
+      const slice = bytes.subarray(off, Math.min(bytes.length, off + n));
+      off += n;
+      if (!slice.length) return '';
+      try { return URL.createObjectURL(new Blob([slice], {type: (p && p.t) || 'image/jpeg'})); }
+      catch(_){ return ''; }
+    }).filter(Boolean);
+  }
+  // 网址被截断之类的情况：只留真正能加载的照片地址
+  if (Array.isArray(obj.photos)) obj.photos = obj.photos.filter(p => typeof p === 'string' && p);
+  return obj;
 }
 
-/* 分享用的照片：按尺寸和画质压一道，避免网址长到发不出去 */
-function shrinkPhoto(dataUrl, size, quality){
-  const S = size || 96, Q = quality || 0.5;
+/* 分享用的照片：等比缩到指定长边再压成 webp */
+const PHOTO_SIZES = [440, 400, 360, 320, 288, 256, 224, 200, 176, 152, 128, 104, 80, 64, 48];
+const PHOTO_Q     = 0.62;
+
+function loadImageEl(src){
   return new Promise(res => {
     const img = new Image();
-    img.onload = () => {
-      try {
-        const k = S / Math.max(img.width || 1, img.height || 1);
-        const w = Math.max(1, Math.round((img.width || 1) * Math.min(1, k)));
-        const h = Math.max(1, Math.round((img.height || 1) * Math.min(1, k)));
-        const c = document.createElement('canvas');
-        c.width = w; c.height = h;
-        c.getContext('2d').drawImage(img, 0, 0, w, h);
-        // webp 比 jpeg 小三成左右，同样的网址能多带几张照片
-        let out = c.toDataURL('image/webp', Q);
-        if (!/^data:image\/webp/.test(out)) out = c.toDataURL('image/jpeg', Q);
-        res(out);
-      } catch(_){ res(dataUrl); }
-    };
-    img.onerror = () => res(dataUrl);
-    img.src = dataUrl;
+    img.onload = () => res(img);
+    img.onerror = () => res(null);
+    img.src = src;
   });
+}
+// 画到画布上并压成二进制；返回 {type, bytes}
+function encodePhoto(img, size, q){
+  return new Promise(res => {
+    try {
+      const k = (size || 200) / Math.max(img.width || 1, img.height || 1);
+      const w = Math.max(1, Math.round((img.width || 1) * Math.min(1, k)));
+      const h = Math.max(1, Math.round((img.height || 1) * Math.min(1, k)));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, 0, 0, w, h);
+      const grab = blob => {
+        if (!blob) return res(null);
+        blob.arrayBuffer().then(buf => res({ type: blob.type, bytes: new Uint8Array(buf), size: size })).catch(() => res(null));
+      };
+      if (!c.toBlob) return res(null);
+      c.toBlob(b => {
+        if (!b) return res(null);
+        if (/image\/(webp|jpeg)/.test(b.type)) return grab(b);
+        // 浏览器不认 webp 会退回 png（太大），改 jpeg 再来一次
+        c.toBlob(b2 => grab(b2 && /image\/jpeg/.test(b2.type) ? b2 : b), 'image/jpeg', q);
+      }, 'image/webp', q);
+    } catch(_){ res(null); }
+  });
+}
+// 在字节上限内挑最大的尺寸（尺寸表从大到小，所以下标越小 = 越清晰、字节越多）
+async function encodeWithinCap(img, cap){
+  let a = 0, b = PHOTO_SIZES.length - 1, best = null;
+  while (a <= b){
+    const mid = (a + b) >> 1;
+    const r = await encodePhoto(img, PHOTO_SIZES[mid], PHOTO_Q);
+    if (r && r.bytes.length <= cap){ best = r; b = mid - 1; }   // 这张放得下，再试试更大的
+    else a = mid + 1;                                            // 放不下，只能缩小
+  }
+  if (!best) best = await encodePhoto(img, PHOTO_SIZES[PHOTO_SIZES.length - 1], 0.4);
+  return best;
+}
+// 把照片塞进网址预算：每张平分字节额度，剩下的额度再均摊一轮
+async function packPhotos(rawPhotos, urlBudget, headLen, jsonLenGuess){
+  const imgs = await Promise.all(rawPhotos.map(loadImageEl));
+  const list = [];
+  imgs.forEach((im, i) => { if (im) list.push(im); });
+  const n = list.length;
+  if (!n) return { entries: [], bin: new Uint8Array(0), kept: 0, total: rawPhotos.length };
+
+  // 网址里 3 字节 → 4 个字符，所以可用字节 = (预算 - 头部 - JSON 部分) × 3/4
+  const availBytes = Math.max(600, Math.floor((urlBudget - headLen - jsonLenGuess * 4 / 3 - 8) * 0.75));
+  let cap = Math.floor(availBytes / n);
+
+  const build = async c => {
+    const out = [];
+    let used = 0;
+    for (const im of list){
+      const r = await encodeWithinCap(im, c);
+      if (!r) { out.push(null); continue; }
+      out.push(r); used += r.bytes.length;
+    }
+    return { out, used };
+  };
+
+  // 平分额度 → 有剩就整体抬一档再试，最多三轮，始终留下塞得下的最好那一版
+  let pack = [], bestUsed = 0;
+  for (let round = 0; round < 3; round++){
+    const res = await build(cap);
+    if (res.used <= availBytes){
+      if (res.used > bestUsed){ pack = res.out; bestUsed = res.used; }
+      const spare = availBytes - res.used;
+      if (spare < n * 24) break;
+      cap += Math.floor(spare / n);
+    } else {
+      cap = Math.floor(cap * 0.94);
+    }
+  }
+
+  // 尺子是跳档的，剩下零碎额度按顺序补给还能再大一点的照片
+  let slack = availBytes - bestUsed;
+  for (let i = 0; i < pack.length && slack > 160; i++){
+    const r = pack[i];
+    if (!r) continue;
+    const idx = PHOTO_SIZES.indexOf(r.size);
+    if (idx <= 0) continue;
+    const up = await encodePhoto(list[i], PHOTO_SIZES[idx - 1], PHOTO_Q);
+    if (!up) continue;
+    const diff = up.bytes.length - r.bytes.length;
+    if (diff <= slack && up.bytes.length > r.bytes.length){ pack[i] = up; slack -= diff; }
+  }
+
+  const entries = [];
+  const parts = [];
+  let totalBytes = 0;
+  for (const r of pack){
+    if (!r || !r.bytes.length) { entries.push(null); continue; }
+    entries.push({ t: r.type, n: r.bytes.length });
+    parts.push(r.bytes);
+    totalBytes += r.bytes.length;
+  }
+  const bin = new Uint8Array(totalBytes);
+  let off = 0;
+  for (const p of parts){ bin.set(p, off); off += p.length; }
+  return { entries, bin, kept: parts.length, total: rawPhotos.length };
 }
 
 async function saveMyPage(nameIn){
@@ -2009,22 +2169,26 @@ async function saveMyPage(nameIn){
     try { sessionStorage.removeItem('mine-migrated'); } catch(_){}
 
     const page = /^https?:/i.test(LOCAL_BASE) ? (LOCAL_BASE + MY_PAGE) : SITE_URL;
-    const BUDGET = 36000;
+    // 网址只在 # 后面，不会发给服务器，长一点也没关系；这里留出 11 万字符给照片，30 张也能看清
+    const BUDGET = 112000;
 
-    // 先按最好的画质试；网址太长就整体降一档（96→32px），尽量一张都不丢
-    let link = page + '#c=' + encConf(conf);
-    for (const [size, q] of [[128, 0.62], [104, 0.58], [88, 0.55], [72, 0.5], [60, 0.48], [50, 0.45], [42, 0.42], [34, 0.4], [26, 0.36], [20, 0.32]]){
-      const set = await Promise.all(rawPhotos.map(d => shrinkPhoto(d, size, q)));
-      conf.photos = set;
-      link = page + '#c=' + encConf(conf);
-      if (link.length <= BUDGET) break;
-    }
+    const jsonGuess = JSON.stringify(Object.assign({}, conf, {
+      photos: rawPhotos.map(() => ({ t: 'image/webp', n: 4096 }))
+    })).length;
+    const packed = await packPhotos(rawPhotos, BUDGET, page.length + 4, jsonGuess);
+    conf.photos = packed.entries.filter(Boolean);
+    let link = page + '#c=' + encConf(conf, packed.bin);
 
-    // 压到最小还是太长：从最后一张开始少带，能带几张带几张，别一下全丢
+    // 万一带了信、名字这些超长内容还是超出上限：从最后一张开始少带，能带几张带几张
     const total = rawPhotos.length;
-    while (link.length > BUDGET && conf.photos.length > 0){
-      conf.photos.pop();
-      link = page + '#c=' + encConf(conf);
+    while (link.length > BUDGET && packed.entries.filter(Boolean).length > 1){
+      const last = packed.entries.length - 1;
+      if (!packed.entries[last]) { packed.entries.pop(); continue; }
+      packed.entries[last] = null;
+      conf.photos = packed.entries.filter(Boolean);
+      let cut = 0;
+      for (let i = 0; i < last; i++){ const e = packed.entries[i]; if (e) cut += e.n; }
+      link = page + '#c=' + encConf(conf, packed.bin.subarray(0, cut));
     }
     const kept = conf.photos.length, dropped = total - kept;
 
