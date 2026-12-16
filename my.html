@@ -761,6 +761,7 @@ world.add(glow);
 
 /* ---------- 挂照片：极小照片挂在树上，「L」手势调出 ---------- */
 const photos = [];              // {spr, home, homeScale, k}
+let photoPending = 0;           // 还在解码、还没生成 raw 的照片数（保存前要等它们好）
 const MAX_PHOTOS = 30;
 let photoOpen = false;
 const photoBtn  = document.getElementById('btnPhoto');
@@ -909,7 +910,7 @@ function makeFramed(img, aspect){
   g.clip();
   g.drawImage(img, x + pad, y + pad, w - pad * 2, h - pad * 2);
   // 放大看的时候照片是被拉大的，锐化一道免得糊（内缩几像素，别碰到圆角）
-  sharpenRect(g, x + pad + 3, y + pad + 3, w - pad * 2 - 6, h - pad * 2 - 6, 0.62);
+  sharpenRect(g, x + pad + 3, y + pad + 3, w - pad * 2 - 6, h - pad * 2 - 6, 0.8);
   g.restore();
   // 四角小金星
   g.fillStyle = 'rgba(255,240,196,.95)';
@@ -932,7 +933,9 @@ function loadPhoto(src, revoke, asRaw){
   const rec = { spr: null, home: photoHome(photos.length), k: 0, aspect: 1, raw: null };
   if (asRaw) rec.raw = src;          // 从配置里带过来的照片，留着原样，再保存时不会丢
   photos.push(rec);
+  photoPending++;
   img.onload = () => {
+    photoPending = Math.max(0, photoPending - 1);
     const aspect = (img.width || 1) / (img.height || 1);
 
     // 另存一份不带相框的小图，「保存」时写进新页面用
@@ -980,6 +983,7 @@ function loadPhoto(src, revoke, asRaw){
     if (revoke) URL.revokeObjectURL(src);
   };
   img.onerror = () => {
+    photoPending = Math.max(0, photoPending - 1);
     const i = photos.indexOf(rec);
     if (i >= 0) photos.splice(i, 1);
     if (revoke) URL.revokeObjectURL(src);
@@ -2043,30 +2047,31 @@ function loadImageEl(src){
 }
 // 画到画布上并压成二进制；返回 {type, bytes}
 function encodePhoto(img, size, q){
-  return new Promise(res => {
-    try {
-      const k = (size || 200) / Math.max(img.width || 1, img.height || 1);
-      const w = Math.max(1, Math.round((img.width || 1) * Math.min(1, k)));
-      const h = Math.max(1, Math.round((img.height || 1) * Math.min(1, k)));
-      const c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      const g = c.getContext('2d');
-      g.imageSmoothingEnabled = true;
-      g.imageSmoothingQuality = 'high';
-      g.drawImage(img, 0, 0, w, h);
-      const grab = blob => {
-        if (!blob) return res(null);
-        blob.arrayBuffer().then(buf => res({ type: blob.type, bytes: new Uint8Array(buf), size: size })).catch(() => res(null));
-      };
-      if (!c.toBlob) return res(null);
-      c.toBlob(b => {
-        if (!b) return res(null);
-        if (/image\/(webp|jpeg)/.test(b.type)) return grab(b);
-        // 浏览器不认 webp 会退回 png（太大），改 jpeg 再来一次
-        c.toBlob(b2 => grab(b2 && /image\/jpeg/.test(b2.type) ? b2 : b), 'image/jpeg', q);
-      }, 'image/webp', q);
-    } catch(_){ res(null); }
-  });
+  return new Promise(res => encodePhotoOnce(img, size, q, b => b ? res(b) : encodePhotoOnce(img, size, q, b2 => res(b2))));
+}
+function encodePhotoOnce(img, size, q, cb){
+  try {
+    const k = (size || 200) / Math.max(img.width || 1, img.height || 1);
+    const w = Math.max(1, Math.round((img.width || 1) * Math.min(1, k)));
+    const h = Math.max(1, Math.round((img.height || 1) * Math.min(1, k)));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, w, h);
+    const grab = blob => {
+      if (!blob) return cb(null);
+      blob.arrayBuffer().then(buf => cb({ type: blob.type, bytes: new Uint8Array(buf), size: size })).catch(() => cb(null));
+    };
+    if (!c.toBlob) return cb(null);
+    c.toBlob(b => {
+      if (!b) return cb(null);
+      if (/image\/(webp|jpeg)/.test(b.type)) return grab(b);
+      // 浏览器不认 webp 会退回 png（太大），改 jpeg 再来一次
+      c.toBlob(b2 => grab(b2 && /image\/jpeg/.test(b2.type) ? b2 : b), 'image/jpeg', q);
+    }, 'image/webp', q);
+  } catch(_){ cb(null); }
 }
 // 在字节上限内挑最大的尺寸（尺寸表从大到小，所以下标越小 = 越清晰、字节越多）
 async function encodeWithinCap(img, cap){
@@ -2088,8 +2093,8 @@ async function packPhotos(rawPhotos, urlBudget, headLen, jsonLenGuess){
   const n = list.length;
   if (!n) return { entries: [], bin: new Uint8Array(0), kept: 0, total: rawPhotos.length };
 
-  // 网址里 3 字节 → 4 个字符，所以可用字节 = (预算 - 头部 - JSON 部分) × 3/4
-  const availBytes = Math.max(600, Math.floor((urlBudget - headLen - jsonLenGuess * 4 / 3 - 8) * 0.75));
+  // 网址里 3 字节 → 4 个字符；再留 3% 余量，免得差几十个字符就丢掉一张照片
+  const availBytes = Math.max(600, Math.floor((urlBudget - headLen - jsonLenGuess * 4 / 3 - 8) * 0.75 * 0.97));
   let cap = Math.floor(availBytes / n);
 
   const build = async c => {
@@ -2152,6 +2157,11 @@ async function saveMyPage(nameIn){
   try {
     const myName = String(nameIn || '').replace(/\s+/g, ' ').trim().slice(0, 24) || '我的圣诞树';
 
+    // 照片还没解码完就保存，会悄悄少带几张，先等它们好
+    if (photoPending > 0){
+      toast('照片还在处理，等一两秒再点保存<br><small>这样 ' + photos.length + ' 张才会全部带上</small>', 5000);
+      return;
+    }
     const rawPhotos = photos.map(p => p.raw).filter(Boolean);
 
     const conf = {
