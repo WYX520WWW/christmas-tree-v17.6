@@ -776,13 +776,15 @@ const PHOTO_H_SHOW = 4.10;      // 树炸开后居中轮播的大图高度
 const SHOW_HOLD = 2.4;          // 炸开后每张大图停留多久（秒）
 const SHOW_GAP  = 1.4;          // 两张之间只剩泡泡云的间隔（秒）
 let photoIndex = 0;             // 当前正在看第几张
-let showT = 0;                  // 炸开后轮播大图的计时
+let photoFocus = -1;            // 点树上挂珠放大看的那张（-1 = 没有）
+let showT = 0;                  // 「L」看照片时轮播大图的计时
 let showIdx = 0;                // 轮播到第几张
 
 function nextPhoto(){
   if (!photos.length) return;
   photoIndex = (photoIndex + 1) % photos.length;
   showIdx = photoIndex;
+  if (photoFocus >= 0) photoFocus = photoIndex;
   showT = 0;                    // 换了下一张：马上放
 }
 
@@ -1104,8 +1106,10 @@ function clearPhotos(){
   }
   photos.length = 0;
   photoIndex = 0;
+  photoFocus = -1;
   showIdx = 0;
   showT = 0;
+  photoShowMix = 0;
 }
 
 function refreshPhotoBtn(){
@@ -1199,34 +1203,33 @@ function screenToWorldAt(nx, ny, zc, out){
 }
 
 let photoT = 0;
+let photoShowMix = 0;            // 0 = 正常挂在树上，1 = 「L」弹照片的泡泡云
 function updatePhotos(dt, rotAngle, spreadAmt, textAmt, allowK){
   photoT += dt;
   const base = (1 - textAmt) * (allowK == null ? 1 : allowK);   // 成字 / 爱心时让位
-  // treeAmt：1 = 树聚拢，0 = 炸开成星海；cloudAmt 就是炸开的程度
-  const treeAmt = THREE.MathUtils.clamp(1 - (spreadAmt - 0.12) * 1.7, 0, 1);
-  const cloudAmt = 1 - treeAmt;
+  const treeAmt = THREE.MathUtils.clamp(1 - (spreadAmt - 0.12) * 1.7, 0, 1);   // 1 = 树聚拢
   // 挂得多就把珠子自动缩小一点，免得挤在一起
   const n = photos.length;
   const miniK = n > 12 ? Math.max(0.62, 1 - (n - 12) * 0.021) : 1;
   const miniH = PHOTO_H_MINI * miniK;
+
+  // —— 「L」看照片：照片泡泡飞出来铺满整屏，中间的金框大图一张张自动轮播 ——
+  const want = (n > 0 && photoOpen) ? 1 : 0;
+  photoShowMix += (want - photoShowMix) * Math.min(1, dt * (want ? 4.2 : 5.5));
+  const showAmt = photoShowMix;
   camera.updateMatrixWorld();
 
-  // —— 炸开后的「照片秀」：树散了以后，照片泡泡铺满整屏，中间的金框大图自动一张张轮播 ——
-  const showOn = n > 0 && cloudAmt > 0.6;
   const letterBusy = letterEl.classList.contains('show') && !letterEl.classList.contains('docked');  // 开场信还摊在中间
   let bigIdx = -1;
-  if (showOn){
-    if (photoOpen){
-      showT = 0;
-      bigIdx = Math.min(photoIndex, n - 1);        // 手动挑的那张：停住不换
-    } else if (!letterBusy){
-      showT += dt;
-      if (showT >= SHOW_HOLD + SHOW_GAP){ showT = 0; showIdx = (showIdx + 1) % n; photoIndex = showIdx; }
-      if (showT < SHOW_HOLD) bigIdx = showIdx % n;
-    }
+  if (want && !letterBusy){
+    showT += dt;
+    if (showT >= SHOW_HOLD + SHOW_GAP){ showT = 0; showIdx = (showIdx + 1) % n; photoIndex = showIdx; }
+    if (showT < SHOW_HOLD || n === 1) bigIdx = showIdx % n;
+  } else if (want){
+    bigIdx = showIdx % n;
   } else {
     showT = 0;
-    if (photoOpen && n) bigIdx = Math.min(photoIndex, n - 1);   // 树在的时候：弹在树的右边
+    if (photoFocus >= 0 && photoFocus < n) bigIdx = photoFocus;   // 点了树上的挂珠：仍弹在树的右边
   }
   showIdx = n ? showIdx % n : 0;
 
@@ -1242,23 +1245,23 @@ function updatePhotos(dt, rotAngle, spreadAmt, textAmt, allowK){
   for (let i = 0; i < n; i++){
     const ph = photos[i];
     if (!ph.sprMini) continue;                      // 贴图还没加载完
-    const want = (i === bigIdx) ? 1 : 0;
-    ph.k += (want - ph.k) * Math.min(1, dt * 5);
+    const wantK = (i === bigIdx) ? 1 : 0;
+    ph.k += (wantK - ph.k) * Math.min(1, dt * 5);
 
-    // ① 泡泡位置：树上挂点（跟着树转）↔ 炸开后铺满屏幕的泡泡云（慢慢飘）
+    // ① 泡泡位置：树上挂点（跟着树转）↔ 弹出来铺满屏幕的泡泡云（慢慢飘）
     _pv.copy(ph.home).applyAxisAngle(Y_AXIS, rotAngle);
-    if (cloudAmt > 0.001){
+    if (showAmt > 0.001){
       const sp = ph.cSp || 0.5, p0 = ph.cPh || 0, amp = ph.cAmp || 0.04;
       const nx = (ph.cnx || 0) + Math.cos(photoT * sp + p0) * amp;
       const ny = (ph.cny || 0) + Math.sin(photoT * sp * 1.3 + p0 * 1.7) * amp * 0.85;
       screenToWorldAt(nx, ny, ph.cz || 5.2, _cloud);
-      _pv.lerp(_cloud, cloudAmt);
+      _pv.lerp(_cloud, showAmt);
     }
-    _pv.y += Math.sin(photoT * 1.5 + i * 1.7) * 0.035 * (1 - ph.k) * (1 - cloudAmt * 0.7);   // 挂在树上 / 过渡时轻轻晃
+    _pv.y += Math.sin(photoT * 1.5 + i * 1.7) * 0.035 * (1 - ph.k) * (1 - showAmt * 0.7);   // 挂在树上 / 过渡时轻轻晃
 
-    // ② 放大后：炸开时摆到屏幕中间；树在时弹在树的右边
+    // ② 放大后：「L」看照片时摆到屏幕中间；点树上挂珠时弹在树的右边
     let targetH = PHOTO_H_OUT;
-    if (showOn) targetH = showPhotoPos(ph.aspect, _tgt, letterRight);
+    if (want) targetH = showPhotoPos(ph.aspect, _tgt, letterRight);
     else _tgt.copy(singlePhotoPos(ph.aspect));
     _pv.lerp(_tgt, ph.k);
     _pv.applyAxisAngle(Y_AXIS, -rotAngle);          // 转回 world 局部坐标
@@ -1266,14 +1269,14 @@ function updatePhotos(dt, rotAngle, spreadAmt, textAmt, allowK){
     ph.sprBig.position.copy(_pv);
 
     // ③ 大小：小挂珠 / 泡泡 → 大图
-    const bubbleH = miniH + ((ph.cs || 1) * sizeMul - miniH) * cloudAmt;
+    const bubbleH = miniH + ((ph.cs || 1) * sizeMul - miniH) * showAmt;
     const sc = bubbleH + (targetH - bubbleH) * ph.k;
     ph.sprMini.scale.set(sc, sc, 1);
     ph.sprBig.scale.set(sc * ph.aspect, sc, 1);
 
-    // ④ 透明度：树在时挂珠长在树上；炸开后铺成泡泡云、轻轻闪烁；被放大看的那张泡泡隐去
+    // ④ 透明度：树聚着时挂在树上；「L」看照片时铺成泡泡云、轻轻闪烁；被放大看的那张泡泡隐去
     const tw = 0.80 + 0.20 * Math.sin(photoT * 2.1 + (ph.cTw || 0));
-    const opMini = base * (1 - ph.k) * (treeAmt + cloudAmt * tw);
+    const opMini = base * (1 - ph.k) * (treeAmt * (1 - showAmt) + showAmt * tw);
     ph.sprMini.material.opacity = opMini;
     ph.sprMini.visible = opMini > 0.02;
 
@@ -1395,8 +1398,8 @@ canvas.addEventListener('click', e => {
     enableGesture();
     return;
   }
-  // 点了树上的 / 炸开后飘着的照片泡泡：直接把这张放大看（没有摄像头也能看照片）
-  if (photos.length && (spread < 0.5 || spread > 0.7)){
+  // 点到照片泡泡：树在时 → 这张弹到树的右边放大；「L」看照片时 → 轮播跳到这张
+  if (photos.length){
     const wp = new THREE.Vector3();
     let best = -1, bd = 1e9;
     for (let i = 0; i < photos.length; i++){
@@ -1410,12 +1413,19 @@ canvas.addEventListener('click', e => {
       if (d < 60 && d < bd){ bd = d; best = i; }
     }
     if (best >= 0){
-      const same = photoOpen && photoIndex === best;
-      photoIndex = best;
-      photoOpen = !same;
+      if (photoOpen){
+        photoIndex = best; showIdx = best; showT = 0;      // 轮播从这一张重新开始
+      } else {
+        photoFocus = (photoFocus === best) ? -1 : best;
+        photoIndex = best;
+      }
       return;
     }
-    if (photoOpen){ photoOpen = false; return; }
+    if (photoOpen || photoFocus >= 0){
+      photoOpen = false;
+      photoFocus = -1;
+      return;
+    }
   }
   const nx = (e.clientX / innerWidth) * 2 - 1;
   const ny = -(e.clientY / innerHeight) * 2 + 1;
@@ -1452,8 +1462,9 @@ addEventListener('keydown', e => {
     spinVel = 24;
   }
   if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2'){
-    // 键盘 2：等价于「L」手势，切换照片调出/收回
+    // 键盘 2：等价于「L」手势，切换泡泡云看照片
     photoOpen = !photoOpen;
+    if (photoOpen){ photoFocus = -1; showIdx = photoIndex; showT = 0; }
   }
   if (e.code === 'ArrowRight'){
     // →：等价于弯一下食指，换下一张
@@ -1852,8 +1863,10 @@ function detectLoop(){
         // 「L」形（大拇指伸出，其余三指收拢）→ 调出照片；食指弯一下换下一张
         const photoPose = ff.thumb && !ff.middle && !ff.ring && !ff.pinky;
         lFrames = photoPose ? lFrames + 1 : Math.max(0, lFrames - 2);
-        if (lFrames >= 3) photoOpen = true;
-        else if (lFrames <= 0) photoOpen = false;
+        if (lFrames >= 3){
+          if (!photoOpen){ photoFocus = -1; showIdx = photoIndex; showT = 0; }
+          photoOpen = true;
+        } else if (lFrames <= 0) photoOpen = false;
 
         // 食指「弯一下」= 换下一张：弯曲累计到 3 帧算一次
         if (photoPose && !ff.index){
