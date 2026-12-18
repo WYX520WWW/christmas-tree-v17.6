@@ -771,12 +771,19 @@ let photoMode = 'replace';      // replace = 换照片，append = 追加
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 const PHOTO_H_MINI = 0.60;      // 挂在树上时的高度（小挂珠）
-const PHOTO_H_OUT  = 2.80;      // 单张放大时的高度
+const PHOTO_H_OUT  = 2.80;      // 树在时单张放大看的高度（弹在树的右边）
+const PHOTO_H_SHOW = 4.10;      // 树炸开后居中轮播的大图高度
+const SHOW_HOLD = 2.4;          // 炸开后每张大图停留多久（秒）
+const SHOW_GAP  = 1.4;          // 两张之间只剩泡泡云的间隔（秒）
 let photoIndex = 0;             // 当前正在看第几张
+let showT = 0;                  // 炸开后轮播大图的计时
+let showIdx = 0;                // 轮播到第几张
 
 function nextPhoto(){
   if (!photos.length) return;
   photoIndex = (photoIndex + 1) % photos.length;
+  showIdx = photoIndex;
+  showT = 0;                    // 换了下一张：马上放
 }
 
 // 挂的位置错开一些，挂到 20、30 张也不会挤成一团
@@ -788,6 +795,30 @@ function photoHome(idx){
   const maxR = TREE_R * Math.pow(1 - y01, 0.86) * 1.05;
   const a    = h2 * Math.PI * 2;
   return new THREE.Vector3(Math.cos(a) * maxR, BASE_Y + y01 * TREE_H, Math.sin(a) * maxR);
+}
+
+// 树炸开以后，照片泡泡散满整屏：每张固定占一个错开的格子，大小 / 远近 / 飘动都各不相同
+function layoutPhotoCloud(){
+  const n = photos.length;
+  if (!n) return;
+  const cols = Math.max(1, Math.ceil(Math.sqrt(n * 1.5)));
+  const rows = Math.max(1, Math.ceil(n / cols));
+  for (let i = 0; i < n; i++){
+    const ph = photos[i];
+    const h = k => { const v = Math.sin((i + 1) * (12.9898 + k * 37.719) + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+    const cell = (i * 7919 + 17) % n;              // 打乱格子顺序，免得相邻照片挤在一起
+    const col = cell % cols, row = Math.floor(cell / cols);
+    const nx = ((col + 0.5 + (h(1) - 0.5) * 0.72) / cols) * 2 - 1;
+    const ny = ((row + 0.5 + (h(2) - 0.5) * 0.72) / rows) * 2 - 1;
+    ph.cnx  = THREE.MathUtils.clamp(nx * 0.9, -0.92, 0.92);    // 屏幕横向位置（-1 左 … 1 右）
+    ph.cny  = THREE.MathUtils.clamp(ny * 0.86, -0.88, 0.88);   // 屏幕纵向位置
+    ph.cs   = 0.62 + 1.35 * Math.pow(h(3), 1.5);   // 泡泡大小：小的多、大的少
+    ph.cz   = 4.3 + 1.9 * h(4);                    // 远近：决定大小透视和前后遮挡
+    ph.cPh  = h(5) * Math.PI * 2;                  // 飘动相位
+    ph.cAmp = 0.025 + 0.055 * h(6);                // 飘动幅度（屏幕比例）
+    ph.cSp  = 0.35 + 0.5 * h(7);                   // 飘动速度
+    ph.cTw  = h(8) * Math.PI * 2;                  // 闪烁相位
+  }
 }
 
 function addPhoto(file){
@@ -879,11 +910,80 @@ function makeBauble(img){
   g.fill();
   return cv;
 }
-// 放大看的样子：镶一圈金边的相框
+// 红色丝带蝴蝶结（参考视频里相框角上的红结）
+function drawBow(g, cx, cy, s, rot){
+  g.save();
+  g.translate(cx, cy);
+  g.rotate(rot || 0);
+  g.scale(s, s);
+  // 两条飘下来的带尾
+  for (const dir of [-1, 1]){
+    g.beginPath();
+    g.moveTo(dir * 2, 2);
+    g.quadraticCurveTo(dir * 9, 13, dir * 12, 26);
+    g.lineTo(dir * 8, 23);
+    g.lineTo(dir * 6.5, 29);
+    g.quadraticCurveTo(dir * 3, 14, 0, 4);
+    g.closePath();
+    g.fillStyle = dir < 0 ? '#8f0d17' : '#a8121d';
+    g.fill();
+  }
+  // 左右两个蝴蝶环
+  for (const dir of [-1, 1]){
+    g.save();
+    g.translate(dir * 8, -3);
+    g.rotate(dir * 0.38);
+    g.beginPath();
+    g.ellipse(0, 0, 10.5, 6, 0, 0, Math.PI * 2);
+    const lg = g.createLinearGradient(0, -7, 0, 7);
+    lg.addColorStop(0, '#f2545d');
+    lg.addColorStop(0.45, '#d61f2c');
+    lg.addColorStop(1, '#9c1019');
+    g.fillStyle = lg;
+    g.fill();
+    g.strokeStyle = 'rgba(120, 10, 18, .6)';
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(dir * -7, 0.5); g.quadraticCurveTo(0, -1.5, dir * 7.5, -1); g.stroke();
+    g.restore();
+  }
+  // 中间的结
+  g.beginPath();
+  g.ellipse(0, -0.5, 3.8, 4.9, 0, 0, Math.PI * 2);
+  const kg = g.createRadialGradient(-1.2, -1.8, 0.3, 0, 0, 5.2);
+  kg.addColorStop(0, '#ff969b');
+  kg.addColorStop(0.5, '#db2734');
+  kg.addColorStop(1, '#860b15');
+  g.fillStyle = kg;
+  g.fill();
+  g.restore();
+}
+// 相框右角的小金花徽章
+function drawRosette(g, cx, cy, r){
+  g.save();
+  g.translate(cx, cy);
+  const lg = g.createLinearGradient(-r, -r, r, r);
+  lg.addColorStop(0, '#fff6dc');
+  lg.addColorStop(0.5, '#e9bb6d');
+  lg.addColorStop(1, '#9d6d2c');
+  g.fillStyle = lg;
+  for (let k = 0; k < 8; k++){
+    const a = k * Math.PI / 4;
+    g.beginPath();
+    g.ellipse(Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6, r * 0.44, r * 0.26, a, 0, Math.PI * 2);
+    g.fill();
+  }
+  const rg = g.createRadialGradient(-r * 0.15, -r * 0.2, r * 0.05, 0, 0, r * 0.5);
+  rg.addColorStop(0, '#fffdf4');
+  rg.addColorStop(0.6, '#f5d99c');
+  rg.addColorStop(1, '#b8843c');
+  g.beginPath(); g.arc(0, 0, r * 0.5, 0, Math.PI * 2); g.fillStyle = rg; g.fill();
+  g.restore();
+}
+// 放大看的样子：金框 + 米白衬边 + 四角丝带蝴蝶结（参考视频里的相框）
 function makeFramed(img, aspect){
   const hp = 420;
   const wp = Math.max(60, Math.round(hp * Math.min(2, Math.max(0.4, aspect))));
-  const pad = 26, m = 10;
+  const pad = 26, m = 14;
   const cv = document.createElement('canvas');
   cv.width = wp + pad * 2 + m * 2;
   cv.height = hp + pad * 2 + m * 2;
@@ -912,18 +1012,16 @@ function makeFramed(img, aspect){
   // 放大看的时候照片是被拉大的，锐化一道免得糊（内缩几像素，别碰到圆角）
   sharpenRect(g, x + pad + 3, y + pad + 3, w - pad * 2 - 6, h - pad * 2 - 6, 0.8);
   g.restore();
-  // 四角小金星
-  g.fillStyle = 'rgba(255,240,196,.95)';
-  const pts = [[x + 14, y + 14], [x + w - 14, y + 14], [x + 14, y + h - 14], [x + w - 14, y + h - 14]];
-  for (const [px, py] of pts){
-    g.beginPath();
-    for (let k = 0; k < 4; k++){
-      const a = k * Math.PI / 2;
-      g.lineTo(px + Math.cos(a) * 7, py + Math.sin(a) * 7);
-      g.lineTo(px + Math.cos(a + Math.PI / 4) * 2.4, py + Math.sin(a + Math.PI / 4) * 2.4);
-    }
-    g.closePath(); g.fill();
-  }
+  // 照片边上压一道细金线，像真金框的内沿
+  g.strokeStyle = 'rgba(196,145,63,.85)';
+  g.lineWidth = 1.6;
+  rrect(g, x + pad - 1.2, y + pad - 1.2, w - pad * 2 + 2.4, h - pad * 2 + 2.4, 4);
+  g.stroke();
+  // 左边两角：红色丝带蝴蝶结；右边两角：小金花
+  drawBow(g, x + 15, y + 13, 1.35, 0);
+  drawBow(g, x + 15, y + h - 13, 1.35, Math.PI);
+  drawRosette(g, x + w - 13, y + 12, 10);
+  drawRosette(g, x + w - 13, y + h - 12, 10);
   return cv;
 }
 
@@ -933,6 +1031,7 @@ function loadPhoto(src, revoke, asRaw){
   const rec = { spr: null, home: photoHome(photos.length), k: 0, aspect: 1, raw: null };
   if (asRaw) rec.raw = src;          // 从配置里带过来的照片，留着原样，再保存时不会丢
   photos.push(rec);
+  layoutPhotoCloud();
   photoPending++;
   img.onload = () => {
     photoPending = Math.max(0, photoPending - 1);
@@ -986,6 +1085,7 @@ function loadPhoto(src, revoke, asRaw){
     photoPending = Math.max(0, photoPending - 1);
     const i = photos.indexOf(rec);
     if (i >= 0) photos.splice(i, 1);
+    layoutPhotoCloud();
     if (revoke) URL.revokeObjectURL(src);
     toast('有一张照片读不出来，换一张试试', 3000);
   };
@@ -1004,6 +1104,8 @@ function clearPhotos(){
   }
   photos.length = 0;
   photoIndex = 0;
+  showIdx = 0;
+  showT = 0;
 }
 
 function refreshPhotoBtn(){
@@ -1036,8 +1138,11 @@ photoFile.addEventListener('change', () => {
   }
 });
 
-// 每帧把照片从树面 / 镜头前两种位置之间过渡（一次只出现一张）
+// 每帧把照片在 「树上的小挂珠 ↔ 炸开后铺满屏的泡泡云 ↔ 镜头前的大图」 之间过渡
 const _pv = new THREE.Vector3();
+const _tgt = new THREE.Vector3();
+const _ray = new THREE.Vector3();
+const _cloud = new THREE.Vector3();
 const pcapEl = document.getElementById('pcap');
 let capText = '';
 function updateCaption(){
@@ -1068,37 +1173,107 @@ function singlePhotoPos(aspect){
   _single.set((left + wNdc / 2) * (vw / 2), y, 5.2);
   return _single;
 }
+// 炸开轮播时的大图：摆在屏幕中间、略偏上；左边信还靠着的话往右让一点，别压住字（letterRight = 信右边在屏幕上的位置）。
+// 太宽的横图会按剩下的宽度自己缩小，保证整张相框都在画面里。位置写进 out，返回相框高度。
+function showPhotoPos(aspect, out, letterRight){
+  camera.updateMatrixWorld();
+  const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.max(0.5, camera.position.z - 5.55);
+  const vw = 2 * halfH * camera.aspect;             // 大图所在平面上的可见宽度
+  let left = -0.97, right = 0.97;
+  if (letterRight > -2){
+    const availW = (right - letterRight) * vw / 2;                   // 信右边剩下的宽度
+    if (availW >= Math.min(PHOTO_H_SHOW * aspect, vw * 0.7)) left = letterRight;   // 够放才让开信
+  }
+  const h = Math.min(PHOTO_H_SHOW, ((right - left) * vw / 2) / Math.max(0.2, aspect), halfH * 1.24);
+  const cx = (left + right) / 2;
+  _ray.set(cx, 0.05, 0.5).unproject(camera).sub(camera.position).normalize();
+  const t = (5.55 - camera.position.z) / _ray.z;
+  out.set(camera.position.x + _ray.x * t, camera.position.y + _ray.y * t, 5.55);
+  return h;
+}
+// 屏幕归一化坐标 (nx, ny) 投到相机前 z = zc 的平面上，得到场景坐标（这样不管屏幕多宽，泡泡都铺满整屏）
+function screenToWorldAt(nx, ny, zc, out){
+  _ray.set(nx, ny, 0.5).unproject(camera).sub(camera.position).normalize();
+  const t = (zc - camera.position.z) / _ray.z;
+  return out.copy(camera.position).addScaledVector(_ray, t);
+}
 
 let photoT = 0;
-function updatePhotos(dt, rotAngle, spreadAmt, textAmt){
+function updatePhotos(dt, rotAngle, spreadAmt, textAmt, allowK){
   photoT += dt;
-  const base = 1 - textAmt;                        // 成字 / 爱心时让位
-  // 只有树聚起来时，树上才挂着小照片；散成星海时一起隐去
+  const base = (1 - textAmt) * (allowK == null ? 1 : allowK);   // 成字 / 爱心时让位
+  // treeAmt：1 = 树聚拢，0 = 炸开成星海；cloudAmt 就是炸开的程度
   const treeAmt = THREE.MathUtils.clamp(1 - (spreadAmt - 0.12) * 1.7, 0, 1);
+  const cloudAmt = 1 - treeAmt;
   // 挂得多就把珠子自动缩小一点，免得挤在一起
   const n = photos.length;
   const miniK = n > 12 ? Math.max(0.62, 1 - (n - 12) * 0.021) : 1;
   const miniH = PHOTO_H_MINI * miniK;
-  for (let i = 0; i < photos.length; i++){
+  camera.updateMatrixWorld();
+
+  // —— 炸开后的「照片秀」：树散了以后，照片泡泡铺满整屏，中间的金框大图自动一张张轮播 ——
+  const showOn = n > 0 && cloudAmt > 0.6;
+  const letterBusy = letterEl.classList.contains('show') && !letterEl.classList.contains('docked');  // 开场信还摊在中间
+  let bigIdx = -1;
+  if (showOn){
+    if (photoOpen){
+      showT = 0;
+      bigIdx = Math.min(photoIndex, n - 1);        // 手动挑的那张：停住不换
+    } else if (!letterBusy){
+      showT += dt;
+      if (showT >= SHOW_HOLD + SHOW_GAP){ showT = 0; showIdx = (showIdx + 1) % n; photoIndex = showIdx; }
+      if (showT < SHOW_HOLD) bigIdx = showIdx % n;
+    }
+  } else {
+    showT = 0;
+    if (photoOpen && n) bigIdx = Math.min(photoIndex, n - 1);   // 树在的时候：弹在树的右边
+  }
+  showIdx = n ? showIdx % n : 0;
+
+  const sizeMul = Math.min(1, camera.aspect / 1.45);            // 竖屏手机上泡泡收小一点
+  // 靠着左边的那封信的右边缘（屏幕 -1~1）；信摊在中间 / 没显示时返回 -2（照片居中摆）
+  let letterRight = -2;
+  if (letterEl.classList.contains('show') && letterEl.classList.contains('docked')){
+    const paper = letterEl.querySelector('.lpaper');
+    const r = paper ? paper.getBoundingClientRect().right : 0;
+    if (r > 0) letterRight = Math.min(0.62, (r / innerWidth) * 2 - 1 + 0.04);
+  }
+
+  for (let i = 0; i < n; i++){
     const ph = photos[i];
     if (!ph.sprMini) continue;                      // 贴图还没加载完
-    const want = (photoOpen && i === photoIndex) ? 1 : 0;
+    const want = (i === bigIdx) ? 1 : 0;
     ph.k += (want - ph.k) * Math.min(1, dt * 5);
 
-    // 世界坐标：树上位置会跟着树一起转，放大时固定在树的右边
+    // ① 泡泡位置：树上挂点（跟着树转）↔ 炸开后铺满屏幕的泡泡云（慢慢飘）
     _pv.copy(ph.home).applyAxisAngle(Y_AXIS, rotAngle);
-    _pv.lerp(singlePhotoPos(ph.aspect), ph.k);
+    if (cloudAmt > 0.001){
+      const sp = ph.cSp || 0.5, p0 = ph.cPh || 0, amp = ph.cAmp || 0.04;
+      const nx = (ph.cnx || 0) + Math.cos(photoT * sp + p0) * amp;
+      const ny = (ph.cny || 0) + Math.sin(photoT * sp * 1.3 + p0 * 1.7) * amp * 0.85;
+      screenToWorldAt(nx, ny, ph.cz || 5.2, _cloud);
+      _pv.lerp(_cloud, cloudAmt);
+    }
+    _pv.y += Math.sin(photoT * 1.5 + i * 1.7) * 0.035 * (1 - ph.k) * (1 - cloudAmt * 0.7);   // 挂在树上 / 过渡时轻轻晃
+
+    // ② 放大后：炸开时摆到屏幕中间；树在时弹在树的右边
+    let targetH = PHOTO_H_OUT;
+    if (showOn) targetH = showPhotoPos(ph.aspect, _tgt, letterRight);
+    else _tgt.copy(singlePhotoPos(ph.aspect));
+    _pv.lerp(_tgt, ph.k);
     _pv.applyAxisAngle(Y_AXIS, -rotAngle);          // 转回 world 局部坐标
-    _pv.y += Math.sin(photoT * 1.5 + i * 1.7) * 0.035 * (1 - ph.k);   // 挂在树上轻轻晃
     ph.sprMini.position.copy(_pv);
     ph.sprBig.position.copy(_pv);
 
-    const sc = miniH + (PHOTO_H_OUT - miniH) * ph.k;
+    // ③ 大小：小挂珠 / 泡泡 → 大图
+    const bubbleH = miniH + ((ph.cs || 1) * sizeMul - miniH) * cloudAmt;
+    const sc = bubbleH + (targetH - bubbleH) * ph.k;
     ph.sprMini.scale.set(sc, sc, 1);
     ph.sprBig.scale.set(sc * ph.aspect, sc, 1);
 
-    // 小挂珠只在树成形时出现；放大看的那张不受影响
-    const opMini = base * (1 - ph.k) * treeAmt;
+    // ④ 透明度：树在时挂珠长在树上；炸开后铺成泡泡云、轻轻闪烁；被放大看的那张泡泡隐去
+    const tw = 0.80 + 0.20 * Math.sin(photoT * 2.1 + (ph.cTw || 0));
+    const opMini = base * (1 - ph.k) * (treeAmt + cloudAmt * tw);
     ph.sprMini.material.opacity = opMini;
     ph.sprMini.visible = opMini > 0.02;
 
@@ -1220,8 +1395,8 @@ canvas.addEventListener('click', e => {
     enableGesture();
     return;
   }
-  // 点了树上的照片：直接把这张放大看（没有摄像头也能看照片）
-  if (photos.length && spread < 0.5){
+  // 点了树上的 / 炸开后飘着的照片泡泡：直接把这张放大看（没有摄像头也能看照片）
+  if (photos.length && (spread < 0.5 || spread > 0.7)){
     const wp = new THREE.Vector3();
     let best = -1, bd = 1e9;
     for (let i = 0; i < photos.length; i++){
@@ -1235,8 +1410,9 @@ canvas.addEventListener('click', e => {
       if (d < 60 && d < bd){ bd = d; best = i; }
     }
     if (best >= 0){
+      const same = photoOpen && photoIndex === best;
       photoIndex = best;
-      photoOpen = !photoOpen;
+      photoOpen = !same;
       return;
     }
     if (photoOpen){ photoOpen = false; return; }
@@ -2457,6 +2633,7 @@ function applyConf(MY){
 /* ---------- 主循环 ---------- */
 const clock = new THREE.Clock();
 let autoSpin = 0.0016;
+let photoAllow = 1;             // 成字 / 爱心演出时照片淡出让位
 
 function animate(){
   requestAnimationFrame(animate);
@@ -2532,8 +2709,10 @@ function animate(){
   // 树始终居中，不随信移动
   world.position.x += (0 - world.position.x) * Math.min(1, dt * 3.5);
 
-  // 照片：树上小照片 ↔ 镜头前调出（一次一张）
-  updatePhotos(dt, rotY, spread, textMix);
+  // 照片：树上小挂珠 / 炸开后的泡泡云 + 居中轮播大图
+  const allowTarget = textShow.t >= 0 ? 0 : 1;
+  photoAllow += (allowTarget - photoAllow) * Math.min(1, dt * (allowTarget ? 3.2 : 9));
+  updatePhotos(dt, rotY, spread, textMix, photoAllow);
   updateCaption();
 
   // 换色缓动：0.25 秒左右过渡到新配色
